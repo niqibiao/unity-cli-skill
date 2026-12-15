@@ -1631,5 +1631,65 @@ class StrippingGuidanceTests(unittest.TestCase):
         self.assertNotIn("retained API", result["summary"])
 
 
+class EphemeralExecBridgeTests(unittest.TestCase):
+    def _session(self, client, *, runtime=False, ephemeral=False):
+        s = object.__new__(core_bridge.ConsoleSession)
+        s._state = _RuntimeState(runtime_mode=runtime)
+        s._state.runtime_dll_path = "/dlls"
+        s._session_id = "s1"
+        s._ephemeral = ephemeral
+        s._post = "post"
+        s._define = s._using = lambda: ""
+        s._parser = types.SimpleNamespace(parse_text_http_response="parse")
+        s._client = client
+        return s
+
+    def test_ephemeral_exec_forwards_flag_to_editor_and_runtime_clients(self):
+        ed, rt = [], []
+        ok = {"ok": True, "exitCode": 0, "summary": "ok", "data": {"text": "ok"}}
+
+        def ed_req(post, parse, dfn, usg, code, sid, reset=False, inv=None, ephemeral=False):
+            ed.append((code, sid, reset, ephemeral))
+            return dict(ok)
+
+        def rt_req(post, parse, dfn, usg, ip, port, dll, code, sid, reset=False, inv=None, ephemeral=False):
+            rt.append((ip, port, dll, code, sid, reset, ephemeral))
+            return dict(ok)
+
+        client = types.SimpleNamespace(execute_editor_request=ed_req, execute_runtime_request=rt_req)
+        self._session(client).exec("1+1", ephemeral=True)
+        self._session(client, runtime=True, ephemeral=True).exec("2+2")
+        self.assertEqual([("1+1", "s1", False, True)], ed)
+        self.assertEqual([("10.0.0.5", 15503, "/dlls", "2+2", "s1", False, True)], rt)
+
+    def test_stateful_exec_and_reset_omit_ephemeral_flag(self):
+        calls = []
+        client = types.SimpleNamespace(
+            execute_editor_request=lambda *a, **k: (calls.append((a, k)) or {"ok": True, "exitCode": 0, "summary": "ok"}),
+        )
+        s = self._session(client)
+        s.exec("int x = 1;")
+        s.exec("int x = 2;", reset=True, ephemeral=True)
+        self.assertEqual(({}, False), (calls[0][1], calls[0][0][6]))
+        self.assertEqual(({}, True), (calls[1][1], calls[1][0][6]))
+
+    def test_legacy_250_client_without_ephemeral_parameter_degrades_cleanly(self):
+        ed, rt = [], []
+
+        def leg_ed(post, parse, dfn, usg, msg, sid, reset=False, invalidate_completion=None):
+            ed.append((msg, sid, reset))
+            return {"ok": True, "exitCode": 0, "summary": "ed-250", "data": {"text": "ed-250"}}
+
+        def leg_rt(post, parse, dfn, usg, ip, port, dll, msg, sid, reset=False, invalidate_completion=None):
+            rt.append((ip, port, msg, sid, reset))
+            return {"ok": True, "exitCode": 0, "summary": "rt-250", "data": {"text": "rt-250"}}
+
+        client = types.SimpleNamespace(execute_editor_request=leg_ed, execute_runtime_request=leg_rt)
+        self.assertEqual("ed-250", self._session(client).exec("1+1", ephemeral=True)["summary"])
+        self.assertEqual("rt-250", self._session(client, runtime=True).exec("2+2", ephemeral=True)["summary"])
+        self.assertEqual([("1+1", "s1", False)], ed)
+        self.assertEqual([("10.0.0.5", 15503, "2+2", "s1", False)], rt)
+
+
 if __name__ == "__main__":
     unittest.main()

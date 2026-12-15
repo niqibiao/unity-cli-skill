@@ -1,6 +1,7 @@
 """Dynamic bridge to csharpconsole_core from an installed Unity package."""
 
 import errno
+import inspect
 import json
 import math
 import os
@@ -560,6 +561,24 @@ def _with_stripping_guidance(result):
     return result
 
 
+def _supports_keyword(func, keyword):
+    """Return True when *func* accepts *keyword* explicitly or via **kwargs."""
+    try:
+        parameters = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return False
+    parameter = parameters.get(keyword)
+    if parameter is not None:
+        return parameter.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        )
+    return any(
+        item.kind == inspect.Parameter.VAR_KEYWORD
+        for item in parameters.values()
+    )
+
+
 class ConsoleSession:
     """Pre-wired facade over csharpconsole_core. One-liner per command."""
 
@@ -567,10 +586,11 @@ class ConsoleSession:
     # they exercise one seam -- still answers the routing question.
     _state = None
     _answered_by_player = False
+    _ephemeral = False
 
     def __init__(self, project_root, ip="127.0.0.1", port=DEFAULT_EDITOR_PORT, mode="editor", timeout=30,
                  agent_root=None, pkg_dir=None,
-                 compile_ip=None, compile_port=None, session_id=None):
+                 compile_ip=None, compile_port=None, session_id=None, ephemeral=False):
         core_path = (pkg_dir / CORE_RELATIVE) if pkg_dir else resolve(project_root, agent_root)
         _ensure_path(core_path)
 
@@ -597,6 +617,7 @@ class ConsoleSession:
         self._state = state
 
         self._session_id = client_base.generate_session_id(session_id)
+        self._ephemeral = bool(ephemeral)
         self._timeout = timeout
         # csharpconsole_core sends every endpoint except execute to the compile
         # server, which is the editor. That is right for refresh and compiling,
@@ -611,20 +632,39 @@ class ConsoleSession:
         self._define = lambda: ""
         self._using = lambda: ""
 
-    def exec(self, code, reset=False):
+    def exec(self, code, reset=False, ephemeral=False):
         # In runtime mode, the snippet must be compiled by the editor and
         # forwarded to the player — execute_runtime_request POSTs to the
         # "compile" endpoint with targetIP/targetPort. Without this branch
         # we'd POST to "editor" and silently run in the local editor.
+        effective_ephemeral = bool((ephemeral or self._ephemeral) and not reset)
         if self._state.runtime_mode:
-            result = self._client.execute_runtime_request(
-                self._post, self._parser.parse_text_http_response,
-                self._define, self._using,
-                self._state.runtime_ip, self._state.runtime_port,
-                self._state.runtime_dll_path,
-                code, self._session_id, reset,
-            )
+            request_fn = self._client.execute_runtime_request
+            if effective_ephemeral and _supports_keyword(request_fn, "ephemeral"):
+                result = request_fn(
+                    self._post, self._parser.parse_text_http_response,
+                    self._define, self._using,
+                    self._state.runtime_ip, self._state.runtime_port,
+                    self._state.runtime_dll_path,
+                    code, self._session_id, reset,
+                    ephemeral=True,
+                )
+            else:
+                result = self._client.execute_runtime_request(
+                    self._post, self._parser.parse_text_http_response,
+                    self._define, self._using,
+                    self._state.runtime_ip, self._state.runtime_port,
+                    self._state.runtime_dll_path,
+                    code, self._session_id, reset,
+                )
             return _with_stripping_guidance(_with_alignment_guidance(result, self._state))
+        request_fn = self._client.execute_editor_request
+        if effective_ephemeral and _supports_keyword(request_fn, "ephemeral"):
+            return request_fn(
+                self._post, self._parser.parse_text_http_response,
+                self._define, self._using, code, self._session_id, reset,
+                ephemeral=True,
+            )
         return self._client.execute_editor_request(
             self._post, self._parser.parse_text_http_response,
             self._define, self._using, code, self._session_id, reset,

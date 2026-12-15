@@ -389,14 +389,24 @@ def _unity_version_label(value):
     return f"Unity {match.group(1)}" if match else ""
 
 
+def _has_explicit_session(args):
+    session = getattr(args, "session", None)
+    return isinstance(session, str) and bool(session.strip())
+
+
 def _new_session(root, args, pkg_dir):
     if args.cmd not in VERSION_GATE_EXEMPT:
         _exit_on_version_mismatch(pkg_dir)
     from cli.core_bridge import ConsoleSession
+    ephemeral = (
+        getattr(args, "cmd", None) == "exec"
+        and not _has_explicit_session(args)
+    )
     return ConsoleSession(root, args.ip, args.port, args.mode, args.timeout,
                           pkg_dir=pkg_dir,
                           compile_ip=args.compile_ip, compile_port=args.compile_port,
-                          session_id=getattr(args, "session", None))
+                          session_id=getattr(args, "session", None),
+                          ephemeral=ephemeral)
 
 
 def _pin_source_tag(source):
@@ -3293,8 +3303,9 @@ def main():
     if args.cmd in {"command", "batch"}:
         result = _execute_canonical_request(root, args, s)
     else:
+        exec_ephemeral = not _has_explicit_session(args)
         dispatch = {
-            "exec":     lambda: s.exec(args.code),
+            "exec":     lambda: s.exec(args.code, ephemeral=exec_ephemeral),
             "health":   lambda: s.health(),
             "refresh":  _refresh,
         }

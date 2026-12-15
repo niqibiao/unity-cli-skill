@@ -1087,5 +1087,79 @@ class PullPathResolutionTests(unittest.TestCase):
         self.assertIn("used as given", how)
 
 
+class ExecEphemeralSurfaceTests(unittest.TestCase):
+    """One-shot `cs exec` uses ephemeral execution unless `--session` is given."""
+
+    def _run_exec(self, extra_argv, *, legacy_client=False):
+        from types import ModuleType
+        from cli import core_bridge
+
+        recorded = []
+        reply = {"ok": True, "exitCode": 0, "summary": "42", "data": {"resultJson": "42"}}
+
+        if legacy_client:
+            def exec_ed(post, parse, dfn, usg, msg, sid, reset=False, invalidate_completion=None):
+                recorded.append((msg, sid, reset, None))
+                return dict(reply)
+        else:
+            def exec_ed(post, parse, dfn, usg, msg, sid, reset=False, invalidate_completion=None, ephemeral=False):
+                recorded.append((msg, sid, reset, ephemeral))
+                return dict(reply)
+
+        class _State:
+            ip, port, runtime_mode = "127.0.0.1", 14500, False
+            runtime_ip, runtime_port = "127.0.0.1", 15500
+            compile_ip, compile_port, runtime_dll_path = "127.0.0.1", 14500, ""
+            current_server_base_url = lambda self: "http://127.0.0.1:14500/CSharpConsole"
+            current_mode_name = lambda self: "editor"
+
+        fake_core = ModuleType("csharpconsole_core")
+        fake_core.client_base = SimpleNamespace(
+            generate_session_id=lambda explicit=None: explicit or "gen-uuid",
+            execute_editor_request=exec_ed,
+        )
+        fake_core.command_protocol = SimpleNamespace()
+        fake_core.config_base = SimpleNamespace(SharedConfigState=_State)
+        fake_core.output = SimpleNamespace(emit_result=lambda r, as_json=False: None)
+        fake_core.response_parser = SimpleNamespace(parse_text_http_response=lambda *a, **k: None)
+        fake_core.transport_http = SimpleNamespace(post_json=lambda *a, **k: "{}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            code_file = Path(tmp) / "probe.cs"
+            code_file.write_text("40 + 2", "utf-8")
+            argv = [str(CLI), "exec", "--file", str(code_file), "--json", *extra_argv]
+            out = io.StringIO()
+            with (
+                mock.patch.dict(sys.modules, {"csharpconsole_core": fake_core}),
+                mock.patch.object(core_bridge, "_ensure_path"),
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(CS, "find_project_root", return_value=Path("/project")),
+                mock.patch.object(CS, "detect_port", return_value=14501),
+                mock.patch.object(CS, "_exit_on_version_mismatch"),
+                mock.patch("cli.core_bridge.find_package_dir", return_value=Path("/package")),
+                contextlib.redirect_stdout(out),
+                self.assertRaises(SystemExit) as exit_status,
+            ):
+                CS.main()
+        return recorded, out.getvalue(), exit_status.exception.code
+
+    def test_one_shot_exec_without_session_defaults_to_ephemeral(self):
+        recorded, stdout, code = self._run_exec([])
+        self.assertEqual(0, code)
+        self.assertEqual([("40 + 2", "gen-uuid", False, True)], recorded)
+        self.assertEqual(42, json.loads(stdout)["data"])
+
+    def test_exec_with_explicit_session_stays_stateful(self):
+        recorded, _, code = self._run_exec(["--session", "agent-repl-7"])
+        self.assertEqual(0, code)
+        self.assertEqual([("40 + 2", "agent-repl-7", False, False)], recorded)
+
+    def test_one_shot_exec_degrades_cleanly_on_legacy_250_client_stub(self):
+        recorded, stdout, code = self._run_exec([], legacy_client=True)
+        self.assertEqual(0, code)
+        self.assertEqual([("40 + 2", "gen-uuid", False, None)], recorded)
+        self.assertEqual(42, json.loads(stdout)["data"])
+
+
 if __name__ == "__main__":
     unittest.main()
