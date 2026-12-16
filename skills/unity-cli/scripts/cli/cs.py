@@ -399,7 +399,7 @@ def _new_session(root, args, pkg_dir):
         _exit_on_version_mismatch(pkg_dir)
     from cli.core_bridge import ConsoleSession
     ephemeral = (
-        getattr(args, "cmd", None) == "exec"
+        getattr(args, "cmd", None) in ("exec", "snippets")
         and not _has_explicit_session(args)
     )
     return ConsoleSession(root, args.ip, args.port, args.mode, args.timeout,
@@ -2825,7 +2825,7 @@ def main():
                         help="Editor/compile server port (runtime mode only, default: auto-detect)")
     shared.add_argument("--timeout", type=int, default=SUPPRESS, help="HTTP timeout in seconds (default: 30)")
     shared.add_argument("--session", default=SUPPRESS,
-                        help="Reuse a named REPL session (default: fresh session)")
+                        help="Reuse a named REPL session (default: stateless)")
     shared.add_argument("--json", dest="as_json", action="store_true", default=SUPPRESS,
                         help="JSON output (compact by default, use --verbose for full)")
     shared.add_argument("--verbose", action="store_true", default=SUPPRESS,

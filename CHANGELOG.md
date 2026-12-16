@@ -11,17 +11,20 @@ the section matching the pushed tag (without the leading `v`) as release notes.
 
 ## [Unreleased]
 
-## [2.5.1] - 2026-12-14
+## [2.5.1] - 2026-12-15
 
 ### Changed
 
-- One-shot `cs exec` calls without `--session` now default to `ephemeral=True`,
-  using the server's zero-retention fast path without occupying REPL session
-  slots or evicting active named `--session <id>` contexts. Explicit
-  `--session <id>` calls remain stateful (`ephemeral=False`).
+- One-shot `cs exec` and `cs snippets` executions without `--session` now
+  default to `ephemeral=True`, using the server's zero-retention fast path
+  without occupying REPL session slots or evicting active named
+  `--session <id>` contexts. Explicit `--session <id>` calls remain stateful
+  (`ephemeral=False`).
 - `ConsoleSession.exec` checks whether the installed `csharpconsole_core` client
   supports `ephemeral` before forwarding it, degrading cleanly against 2.5.0
   packages.
+- Updated `SKILL.md`, `references/exec-code.md`, and `--session` CLI help text
+  to reflect the stateless one-shot default and opt-in named REPL sessions.
 
 ## [2.5.0] - 2026-11-17
 

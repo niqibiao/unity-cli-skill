@@ -52,9 +52,10 @@ This is a Roslyn REPL, not a simple eval. Non-obvious capabilities and limits:
   expressions can be used as a statement`. Either drop the trailing `;`
   (`cam.fieldOfView`) or write it as `return cam.fieldOfView;`. `return <expr>;`
   is always safe and is the robust choice for a conditional/ternary result
-- **Opt-in cross-call state** — without `--session`, each CLI invocation gets a
-  fresh session. Reuse the same explicit `--session <id>` only when later calls
-  intentionally depend on variables, `using`s, types, or helpers from earlier calls
+- **Opt-in cross-call state** — without `--session`, each CLI invocation runs as
+  a stateless one-shot submission and retains no session on the service. Reuse
+  the same explicit `--session <id>` only when later calls intentionally depend
+  on variables, `using`s, types, or helpers from earlier calls
 - **Private member access** — the compiler normally disables accessibility
   checks, so access `private`/`protected`/`internal` members directly rather than
   through reflection. The visibility fallback below uses standard C# access rules
@@ -92,7 +93,8 @@ cs exec --session agent-a1b2c3 --file "<project-root>/Temp/CSharpConsole/AgentSc
 ```
 
 The second file may refer to variables or helpers declared by the first. Omit
-`--session` again when the dependency ends; unrelated work should get a fresh context.
+`--session` again when the dependency ends so unrelated work returns to
+stateless one-shot execution.
 
 ### Private member access, and the fallback that suspends it
 
@@ -147,8 +149,9 @@ string Dump(Transform t, int d=0) { var s = new string(' ', d*2) + t.name; forea
 Dump(GameObject.Find("Canvas").transform)
 ```
 
-A named session can retain the helper across dependent calls. It remains ephemeral;
-a helper worth reusing across tasks belongs in the snippet library.
+A named session can retain the helper across dependent calls until reset or a
+domain reload; a helper worth reusing across tasks belongs in the snippet
+library.
 
 ### Batch modify
 
@@ -158,9 +161,12 @@ foreach(var r in GameObject.FindGameObjectsWithTag("Debug").SelectMany(g => g.Ge
 
 ## Session Reset
 
-The simplest reset is to stop passing the old id or choose a new one. To explicitly
-reset a named session, write the normal command request
-`{"id":"session/reset","args":{}}` to the scratch JSON file and run:
+One-shot calls without `--session` retain no session on the service (they do not
+appear in `session/list` and need no reset). For a named session, the simplest
+reset is to stop passing the old id or choose a new one. To explicitly reset a
+named session and release its retained state immediately, write the normal
+command request `{"id":"session/reset","args":{}}` to the scratch JSON file and
+run:
 
 ```bash
 cs command --session agent-a1b2c3 --json --input "<project-root>/Temp/CSharpConsole/AgentScratch/req-reset-session.json"

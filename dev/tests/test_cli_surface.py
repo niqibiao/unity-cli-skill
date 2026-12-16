@@ -1160,6 +1160,39 @@ class ExecEphemeralSurfaceTests(unittest.TestCase):
         self.assertEqual([("40 + 2", "gen-uuid", False, None)], recorded)
         self.assertEqual(42, json.loads(stdout)["data"])
 
+    def test_snippets_new_session_defaults_to_ephemeral_without_explicit_session(self):
+        captured = []
+        base_args = dict(
+            ip="127.0.0.1", port=14500, mode="editor", timeout=30,
+            compile_ip=None, compile_port=None,
+        )
+        with mock.patch.object(CS, "_exit_on_version_mismatch"), \
+             mock.patch(
+                 "cli.core_bridge.ConsoleSession",
+                 side_effect=lambda *a, **kw: captured.append(kw) or mock.Mock(),
+             ):
+            CS._new_session(
+                Path("root"),
+                SimpleNamespace(cmd="snippets", session=None, **base_args),
+                Path("pkg"),
+            )
+            CS._new_session(
+                Path("root"),
+                SimpleNamespace(cmd="snippets", session="named-1", **base_args),
+                Path("pkg"),
+            )
+            CS._new_session(
+                Path("root"),
+                SimpleNamespace(cmd="command", session=None, **base_args),
+                Path("pkg"),
+            )
+        self.assertEqual([True, False, False], [kw["ephemeral"] for kw in captured])
+
+    def test_session_help_describes_stateless_default(self):
+        exec_help = " ".join(_help("exec").split())
+        self.assertIn("Reuse a named REPL session (default: stateless)", exec_help)
+        self.assertNotIn("fresh session", exec_help)
+
 
 if __name__ == "__main__":
     unittest.main()

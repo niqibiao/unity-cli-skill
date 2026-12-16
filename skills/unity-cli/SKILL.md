@@ -80,17 +80,20 @@ cs batch --json --input "<project-root>/Temp/CSharpConsole/AgentScratch/req-batc
 
 ## REPL sessions
 
-`cs exec` starts a fresh session by default. Keep that default for self-contained
-code. When later submissions intentionally depend on variables, `using`s, types,
-or helpers created earlier, generate one opaque task-specific id and reuse it:
+`cs exec` runs as a stateless one-shot submission by default, retaining no REPL
+session on the service. Keep that default for self-contained code. When later
+submissions intentionally depend on variables, `using`s, types, or helpers
+created earlier, generate one opaque task-specific id and reuse it:
 
 ```bash
 cs exec --session agent-a1b2c3 --file "<project-root>/Temp/CSharpConsole/AgentScratch/inspect-camera.cs"
 cs exec --session agent-a1b2c3 --file "<project-root>/Temp/CSharpConsole/AgentScratch/use-camera.cs"
 ```
 
-Never share a session between unrelated tasks or agents. A domain reload clears
-session state, so after `cs refresh` rebuild the context or use a new id. See
+Never share a session between unrelated tasks or agents. Only explicit
+`--session <id>` calls create a retained session (`session/list`,
+`session/inspect`, `session/reset`). A domain reload clears session state, so
+after `cs refresh` rebuild the context or use a new id. See
 `references/exec-code.md` for lifecycle and reset details.
 
 ## Routing
