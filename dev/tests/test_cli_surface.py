@@ -1154,6 +1154,12 @@ class ExecEphemeralSurfaceTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual([("40 + 2", "agent-repl-7", False, False)], recorded)
 
+    def test_exec_with_whitespace_session_uses_ephemeral_and_generated_id(self):
+        recorded, stdout, code = self._run_exec(["--session", "   "])
+        self.assertEqual(0, code)
+        self.assertEqual([("40 + 2", "gen-uuid", False, True)], recorded)
+        self.assertEqual(42, json.loads(stdout)["data"])
+
     def test_one_shot_exec_degrades_cleanly_on_legacy_250_client_stub(self):
         recorded, stdout, code = self._run_exec([], legacy_client=True)
         self.assertEqual(0, code)

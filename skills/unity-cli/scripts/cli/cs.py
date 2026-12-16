@@ -398,14 +398,16 @@ def _new_session(root, args, pkg_dir):
     if args.cmd not in VERSION_GATE_EXEMPT:
         _exit_on_version_mismatch(pkg_dir)
     from cli.core_bridge import ConsoleSession
+    explicit_session = _has_explicit_session(args)
+    session_id = args.session.strip() if explicit_session else None
     ephemeral = (
         getattr(args, "cmd", None) in ("exec", "snippets")
-        and not _has_explicit_session(args)
+        and not explicit_session
     )
     return ConsoleSession(root, args.ip, args.port, args.mode, args.timeout,
                           pkg_dir=pkg_dir,
                           compile_ip=args.compile_ip, compile_port=args.compile_port,
-                          session_id=getattr(args, "session", None),
+                          session_id=session_id,
                           ephemeral=ephemeral)
 
 
