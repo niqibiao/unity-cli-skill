@@ -26,6 +26,7 @@ HEARTBEAT_STALE_MS = 5000
 # the service does not publish the Script Changes While Playing preference.
 PLAY_MODE_DEBOUNCE_POLLS = 6
 PROBE_TIMEOUT_SECONDS = 2.0
+SUPPORTED_UNITY_PREFIXES = ("2022.", "2023.", "6000.")
 
 ACTIVE_PHASES = frozenset({
     "requested",
@@ -128,6 +129,12 @@ def _heartbeat_age_ms(data):
     if isinstance(age, bool) or not isinstance(age, (int, float)):
         return None
     return age
+
+
+def _is_supported_unity_version(unity_version):
+    return isinstance(unity_version, str) and unity_version.startswith(
+        SUPPORTED_UNITY_PREFIXES
+    )
 
 
 def _health_is_ready(data):
@@ -280,12 +287,13 @@ class ReliabilityCoordinator:
             ))
 
             unity_version = health.get("unityVersion")
-            if not (isinstance(unity_version, str) and unity_version.startswith("2022.")):
+            if not _is_supported_unity_version(unity_version):
                 findings.append(_finding(
                     "unity.unsupported",
                     "error",
-                    "The connected Editor is not Unity 2022.",
-                    "Open this project with Unity 2022.",
+                    "The connected Editor is not a supported Unity version "
+                    "(2022, 2023, or 6000).",
+                    "Open this project with Unity 2022, 2023, or 6000 (Unity 6).",
                     {"unityVersion": unity_version},
                 ))
 

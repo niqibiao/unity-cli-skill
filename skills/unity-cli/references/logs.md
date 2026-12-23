@@ -131,18 +131,10 @@ that do:
 
 ## Reading a refresh
 
-`cs refresh --wait` can report
-
-```
-Timed out waiting for Unity service recovery: Script compilation finished, waiting for reload or idle
-```
-
-while the compile actually succeeded and the reload merely finished after the
-timeout. Confirm in the log before acting on the failure:
+`cs refresh --wait` binds to the refresh operation (`opId` and `generation`) and ignores stale compile-failure flags from earlier generations while the current operation is still active (`references/refresh.md`). If the wait budget expires before reload completes, it exits `4` with `operation_in_progress` or `outcome_unknown` (older `csharpconsole_core` clients may report `Timed out waiting for Unity service recovery`). Inspect the same operation first with `cs wait-ready --expect-operation <opId>` or `cs doctor`, and if the wait still times out or `editor/status` appears stale, confirm in the Editor log before acting on the failure:
 
 ```bash
 grep -nE "Tundra build (success|failed)|## Script Compilation Error|Reloading assemblies" "<logPath>" | tail -5
 ```
 
-`editor/status` can also hold a stale `compiling` / `compileFailed` for minutes
-after the work is done. The log is the authority.
+`editor/status` and cached compile flags can lag behind background or manual compiles outside a tracked refresh operation; in those cases the Editor log remains the authority.

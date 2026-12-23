@@ -1575,6 +1575,7 @@ class AlignmentGuidanceTests(unittest.TestCase):
         session._define = session._using = lambda: ""
         refusal = self._refusal()
         session._parser = types.SimpleNamespace(parse_text_http_response=None)
+        session._core_version = "2.6.0"
         session._client = types.SimpleNamespace(
             execute_editor_request=lambda *a, **k: refusal,
         )
@@ -1593,6 +1594,7 @@ class StrippingGuidanceTests(unittest.TestCase):
         session._post = None
         session._define = session._using = lambda: ""
         session._parser = types.SimpleNamespace(parse_text_http_response=None)
+        session._core_version = "2.6.0"
         session._client = types.SimpleNamespace(
             execute_editor_request=lambda *a, **k: result,
             execute_runtime_request=lambda *a, **k: result,
@@ -1629,6 +1631,62 @@ class StrippingGuidanceTests(unittest.TestCase):
         result = self._exec(core_bridge.ALIGNMENT_REQUIRED_MARKER + "\nMethodNotFind test")
         self.assertIn("cs compile-set", result["summary"])
         self.assertNotIn("retained API", result["summary"])
+
+
+class EphemeralExecBridgeTests(unittest.TestCase):
+    def _session(self, client, *, runtime=False, ephemeral=False):
+        s = object.__new__(core_bridge.ConsoleSession)
+        s._state = _RuntimeState(runtime_mode=runtime)
+        s._state.runtime_dll_path = "/dlls"
+        s._session_id = "s1"
+        s._core_version = "2.6.7"
+        s._ephemeral = ephemeral
+        s._post = "post"
+        s._define = s._using = lambda: ""
+        s._parser = types.SimpleNamespace(parse_text_http_response="parse")
+        s._client = client
+        return s
+
+    def test_ephemeral_exec_forwards_flag_to_editor_and_runtime_clients(self):
+        ed, rt = [], []
+        ok = {"ok": True, "exitCode": 0, "summary": "ok", "data": {"text": "ok"}}
+
+        def ed_req(post, parse, dfn, usg, code, sid, reset=False, inv=None, ephemeral=False):
+            ed.append((code, sid, reset, ephemeral))
+            return dict(ok)
+
+        def rt_req(post, parse, dfn, usg, ip, port, dll, code, sid, reset=False, inv=None, ephemeral=False):
+            rt.append((ip, port, dll, code, sid, reset, ephemeral))
+            return dict(ok)
+
+        client = types.SimpleNamespace(execute_editor_request=ed_req, execute_runtime_request=rt_req)
+        self._session(client).exec("1+1", ephemeral=True)
+        self._session(client, runtime=True, ephemeral=True).exec("2+2")
+        self.assertEqual([("1+1", "s1", False, True)], ed)
+        self.assertEqual([("10.0.0.5", 15503, "/dlls", "2+2", "s1", False, True)], rt)
+
+    def test_stateful_exec_and_reset_omit_ephemeral_flag(self):
+        calls = []
+        client = types.SimpleNamespace(
+            execute_editor_request=lambda *a, **k: (calls.append((a, k)) or {"ok": True, "exitCode": 0, "summary": "ok"}),
+        )
+        s = self._session(client)
+        s.exec("int x = 1;")
+        s.exec("int x = 2;", reset=True, ephemeral=True)
+        self.assertEqual(({}, False), (calls[0][1], calls[0][0][6]))
+        self.assertEqual(({}, True), (calls[1][1], calls[1][0][6]))
+
+    def test_incompatible_core_cannot_execute_or_reset(self):
+        for runtime in (False, True):
+            for version in (None, "2.5.0", "invalid"):
+                client = mock.Mock()
+                session = self._session(client, runtime=runtime)
+                session._core_version = version
+                for reset in (False, True):
+                    result = session.exec("1+1", reset=reset)
+                    self.assertFalse(result["ok"])
+                    self.assertIn("Upgrade", result["summary"])
+                self.assertEqual([], client.mock_calls)
 
 
 if __name__ == "__main__":

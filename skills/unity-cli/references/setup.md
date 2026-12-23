@@ -74,9 +74,4 @@ for the user to type; that's agent-internal.
   `cs setup --update`, or point `--source` at a matching version/tag, then re-run
   `cs status`.
 
-Keep the package on the same `major.minor` as this skill's CLI (see `scripts/cli/VERSION`).
-Until they agree, every command that drives Unity fails with
-`Error: unity-cli X.Y.Z does not match package A.B.C` (exit 1). `cs setup` and
-`cs status` are exempt, because they are how the mismatch is fixed and seen, and
-commands that never reach Unity — `cs doctor`, `cs wait-ready`, offline listings —
-are unaffected. The patch digit is not part of the line: 2.4.0 and 2.4.9 match.
+Keep the package on the same `major.minor` as this skill's CLI (see `scripts/cli/VERSION`); `cs` dynamically imports `csharpconsole_core` from the installed package, so the current CLI enforces `major.minor` alignment until a major-version + capability-discovery contract replaces it. Until they agree, every command that drives Unity fails with `Error: unity-cli X.Y.Z does not match package A.B.C` (exit 1). `cs setup` and `cs status` are exempt, because they are how the mismatch is fixed and seen. `cs doctor` and `cs wait-ready` are not offline-exempt: they still probe `/health` and fail readiness with terminal `version.mismatch` (`ready=false`, exit 3). Only pure offline commands that never reach Unity — such as `cs list-commands --offline` and `cs catalog list` — are unaffected. The patch digit is not part of the line: 2.4.0 and 2.4.9 match.

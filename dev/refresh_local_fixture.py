@@ -33,12 +33,14 @@ from cli.registry_protocol import (  # noqa: E402
     compute_registry_generation,
     validate_snapshot,
 )
+from cli.version_check import get_plugin_version  # noqa: E402
 
 TARGET = DEV_DIR / "fixtures" / "builtin_registry_snapshot.v1.json"
 
 
 def _fetch_live_snapshot(port):
     payload = json.dumps({
+        "packageVersion": get_plugin_version(),
         "invocation": {
             "sessionId": "",
             "command": {

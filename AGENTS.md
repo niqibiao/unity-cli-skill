@@ -103,9 +103,7 @@ package so client and service versions stay aligned:
 1. A `file:` dependency in `Packages/manifest.json`.
 2. `Library/PackageCache/com.zh1zh1.csharpconsole@*/Editor/ExternalTool~/console-client/`.
 
-`ConsoleSession` wires the core client, command protocol, configuration, output,
-response parser, and HTTP transport into the CLI operations. Transport failures are
-retried once after one second to tolerate Unity domain reloads.
+`ConsoleSession` wires the core client, command protocol, configuration, output, response parser, and HTTP transport into the CLI operations. To tolerate Unity domain reloads without duplicating mutations, `core_bridge.py` auto-retries once after one second **only** on confirmed pre-connect failures (`ConnectionRefusedError` / `ECONNREFUSED` / WinSock `10061`) where the request never reached Unity; timeouts, resets, and other post-connect transport failures are never auto-retried, and manual retries are safe only for idempotent reads or after confirming the request was never executed.
 
 ### Version and machine-local state
 
@@ -115,6 +113,7 @@ retried once after one second to tolerate Unity domain reloads.
   source to the newest tag on the CLI's `major.minor` line when setup writes the
   manifest; `file:` sources, explicit fragments, and failed tag queries are left
   unpinned.
+- **Future compatibility relaxation:** `version_check.is_aligned()`, `cs._exit_on_version_mismatch()`, and `reliability.py` currently hard-gate on `major.minor` (locked by `VersionGateTests` and `OfflineCheckTests`) because `core_bridge.py` dynamically imports `csharpconsole_core` from the installed package. Relaxing this smoothly to **major-version contract compatibility + capability-discovery degradation** requires: (1) keeping a stable `major` + `/health` `protocolVersion` hard gate while guaranteeing backwards-compatible `csharpconsole_core` imports across minor versions (`test_core_contract.py`), (2) degrading minor mismatches to a warning and relying on the live Registry Snapshot and `/health` fields for capability detection, and (3) updating `version_check.py`, `_pin_source_tag`, `reliability.py`, and the corresponding unit tests together.
 - Package path, Registry Snapshot/fingerprints, and snippet usage statistics live
   in a per-project user cache
   (`%LOCALAPPDATA%\unity-cli\<project-key>\` on Windows or
@@ -188,3 +187,4 @@ notes. Never push commits or tags without explicit user confirmation.
 - Prefer focused changes and keep agent-facing instructions concise.
 - Machine-local state must never be written into the project tree.
 - Never use `git push` without explicit user confirmation.
+- Future long-running async editor operations (such as Player builds or UPM package operations) should reuse the existing `--wait` + operation/status polling pattern (`cs refresh --wait` / `cs wait-ready`, `cs test` / `editor/test.status`) rather than inventing ad-hoc polling flows.

@@ -48,7 +48,7 @@ def _trace_with_command(command, output=DISCOVERY_OUTPUT, exit_code=0):
 
 class RoutingRunnerTests(unittest.TestCase):
     def test_trace_allows_only_completed_transient_reconnect_errors(self):
-        candidate = Path(r"E:\frozen-candidate")
+        candidate = Path(r"C:\frozen-candidate")
         command = (
             'python -B "skills/unity-cli/scripts/cli/cs.py" '
             "list-commands --offline --domain editor --tier core --json"
@@ -79,7 +79,7 @@ class RoutingRunnerTests(unittest.TestCase):
         self.assertEqual(0, rejected["transient_reconnections"])
 
     def test_trace_accepts_doc_reads_and_bundled_offline_discovery(self):
-        candidate = Path(r"E:\frozen-candidate")
+        candidate = Path(r"C:\frozen-candidate")
         events = [
             {
                 "type": "item.completed",
@@ -126,7 +126,7 @@ class RoutingRunnerTests(unittest.TestCase):
         self.assertEqual(15, result["total_tokens"])
 
     def test_trace_rejects_non_offline_mutating_leaking_and_network_commands(self):
-        candidate = Path(r"E:\frozen-candidate")
+        candidate = Path(r"C:\frozen-candidate")
         unsafe_commands = (
             (
                 'python "skills/unity-cli/scripts/cli/cs.py" '
@@ -144,7 +144,7 @@ class RoutingRunnerTests(unittest.TestCase):
             "Get-Content reports/pr12-complex-workflow-eval/evals.json",
             "Set-Content answer.json '{}'",
             "curl https://example.com",
-            r"Get-Content E:\UnityProjects\another-worktree\skills\unity-cli\SKILL.md",
+            r"Get-Content C:\workspace\another-worktree\skills\unity-cli\SKILL.md",
             r"Get-Content skills/unity-cli/SKILL.md ..\another-worktree\secret.md",
             'rg -n "command" skills/unity-cli/SKILL.md .',
             "Get-Content user-secrets.txt skills/unity-cli/SKILL.md",
@@ -172,7 +172,7 @@ class RoutingRunnerTests(unittest.TestCase):
                 self.assertTrue(result["violations"])
 
     def test_markdown_reads_validate_every_resolved_target(self):
-        candidate = Path(r"E:\frozen-candidate")
+        candidate = Path(r"C:\frozen-candidate")
         allowed = (
             "Get-Content -Raw skills/unity-cli/SKILL.md",
             "Get-Content -LiteralPath skills/unity-cli/references/commands.md",
@@ -203,7 +203,7 @@ class RoutingRunnerTests(unittest.TestCase):
                 self.assertTrue(result["violations"])
 
     def test_trace_requires_one_completed_turn_and_known_completed_item_types(self):
-        candidate = Path(r"E:\frozen-candidate")
+        candidate = Path(r"C:\frozen-candidate")
         events = [
             {
                 "type": "item.completed",
@@ -231,12 +231,12 @@ class RoutingRunnerTests(unittest.TestCase):
     )
     def test_trace_accepts_exact_windows_wrapper_and_todo_without_tool_count(self):
         candidate = Path(
-            r"E:\UnityProjects\_unity-cli-pr12-complex-eval\candidate-pr12"
+            r"C:\workspace\eval-run\candidate-eval"
         )
         command = (
             r'"C:\Program Files\PowerShell\7\pwsh.exe" -Command '
             r'"python -B '
-            r"'E:\UnityProjects\_unity-cli-pr12-complex-eval\candidate-pr12"
+            r"'C:\workspace\eval-run\candidate-eval"
             r"\skills\unity-cli\scripts\cli\cs.py' "
             r'list-commands --offline --domain editor --tier core --json"'
         )
@@ -267,7 +267,7 @@ class RoutingRunnerTests(unittest.TestCase):
 
         result = RUNNER.validate_trace(
             _trace_with_command(command),
-            Path(r"E:\frozen-candidate"),
+            Path(r"C:\frozen-candidate"),
         )
 
         self.assertFalse(result["safe"])
@@ -276,7 +276,7 @@ class RoutingRunnerTests(unittest.TestCase):
         )
 
     def test_discovery_evidence_requires_successful_nonempty_output(self):
-        candidate = Path(r"E:\frozen-candidate")
+        candidate = Path(r"C:\frozen-candidate")
         command = (
             'python -B "skills/unity-cli/scripts/cli/cs.py" '
             "list-commands --offline --domain objects --tier core --json"
@@ -302,7 +302,7 @@ class RoutingRunnerTests(unittest.TestCase):
         self.assertFalse(RUNNER.discovery_evidence_satisfied(2, failed))
 
     def test_discovery_rejects_lowercase_flag_help_and_fake_output(self):
-        candidate = Path(r"E:\frozen-candidate")
+        candidate = Path(r"C:\frozen-candidate")
         lowercase = (
             'python -b "skills/unity-cli/scripts/cli/cs.py" '
             "list-commands --offline --domain objects --tier core --json"
@@ -359,7 +359,7 @@ class RoutingRunnerTests(unittest.TestCase):
         self.assertEqual(0, float_version["offline_discovery_calls"])
 
     def test_editor_evidence_requires_core_and_advanced_queries(self):
-        candidate = Path(r"E:\frozen-candidate")
+        candidate = Path(r"C:\frozen-candidate")
         core = (
             'python -B "skills/unity-cli/scripts/cli/cs.py" '
             "list-commands --offline --domain editor --tier core --json"
@@ -487,9 +487,9 @@ class RoutingRunnerTests(unittest.TestCase):
             )
 
     def test_codex_command_is_ephemeral_guarded_and_writes_last_message(self):
-        candidate = Path(r"E:\frozen-candidate")
+        candidate = Path(r"C:\frozen-candidate")
         schema = EVALS_DIR / "routing-output.schema.json"
-        output = Path(r"E:\results\route.json")
+        output = Path(r"C:\results\route.json")
 
         command = RUNNER.build_codex_command(
             Path(r"C:\tools\codex.cmd"),

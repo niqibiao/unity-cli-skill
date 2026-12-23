@@ -53,8 +53,9 @@ This is a Roslyn REPL, not a simple eval. Non-obvious capabilities and limits:
   (`cam.fieldOfView`) or write it as `return cam.fieldOfView;`. `return <expr>;`
   is always safe and is the robust choice for a conditional/ternary result
 - **Opt-in cross-call state** — without `--session`, each CLI invocation gets a
-  fresh session. Reuse the same explicit `--session <id>` only when later calls
-  intentionally depend on variables, `using`s, types, or helpers from earlier calls
+  fresh generated id and retains no session. Reuse the same explicit `--session <id>` only when later
+  calls intentionally depend on variables, `using`s, types, or helpers from
+  earlier calls
 - **Private member access** — the compiler normally disables accessibility
   checks, so access `private`/`protected`/`internal` members directly rather than
   through reflection. The visibility fallback below uses standard C# access rules
@@ -92,7 +93,8 @@ cs exec --session agent-a1b2c3 --file "<project-root>/Temp/CSharpConsole/AgentSc
 ```
 
 The second file may refer to variables or helpers declared by the first. Omit
-`--session` again when the dependency ends; unrelated work should get a fresh context.
+`--session` again when the dependency ends so unrelated work returns to
+stateless one-shot execution.
 
 ### Private member access, and the fallback that suspends it
 
@@ -147,8 +149,9 @@ string Dump(Transform t, int d=0) { var s = new string(' ', d*2) + t.name; forea
 Dump(GameObject.Find("Canvas").transform)
 ```
 
-A named session can retain the helper across dependent calls. It remains ephemeral;
-a helper worth reusing across tasks belongs in the snippet library.
+A named session can retain the helper across dependent calls until reset or a
+domain reload; a helper worth reusing across tasks belongs in the snippet
+library.
 
 ### Batch modify
 
@@ -158,19 +161,28 @@ foreach(var r in GameObject.FindGameObjectsWithTag("Debug").SelectMany(g => g.Ge
 
 ## Session Reset
 
-The simplest reset is to stop passing the old id or choose a new one. To explicitly
-reset a named session, write the normal command request
-`{"id":"session/reset","args":{}}` to the scratch JSON file and run:
+One-shot calls do not appear in `session/list`.
+
+For a named session, the simplest reset is to stop passing the old id or choose
+a new one. To explicitly reset a named session and release its retained state
+immediately, write the normal command request `{"id":"session/reset","args":{}}`
+to the scratch JSON file and run:
 
 ```bash
 cs command --session agent-a1b2c3 --json --input "<project-root>/Temp/CSharpConsole/AgentScratch/req-reset-session.json"
 ```
 
-Domain reload also clears all REPL sessions. Session state is working context, never
-durable storage.
+Domain reload clears all REPL sessions, and retained sessions are also subject
+to server idle TTL / LRU eviction (defaults: 6 hours idle, 1024
+sessions). If a runtime named session fails with `[REPL SESSION EXPIRED]` after
+eviction or a Player restart, rebuild it explicitly from the first submission
+or use a new id. Session state is working context, never durable storage.
 
 ## Notes
 
 - `exec` output is text; the process exit code carries success/failure. Use `--json`
   only when the structured envelope is needed (then check `ok` / `exitCode`)
 - Port is auto-detected from `Temp/CSharpConsole/refresh_state.json`
+- **Windows non-ASCII project paths:** if `<project-root>` contains non-ASCII characters (for example CJK directory names) on Windows, ensure UTF-8 console/Python I/O (`PYTHONUTF8=1` and a UTF-8 shell/codepage) so `--file` paths are not mangled before `cs.py` reads them, and verify the resolved `unity_project:` path with `cs status` if a path or Roslyn reference error occurs.
+- **Scope vs. project scripts:** `cs exec --file` compiles the scratch `.cs` file in memory inside the Roslyn REPL without importing it into `Assets/` or triggering a project Domain Reload; there is no separate standalone compiled `.cs` entry-point runner. Put recurring parameterized logic in `references/snippets.md` or a package custom command.
+- **Version alignment:** keep the CLI, Editor package, and rebuilt Player on the same `major.minor` line; if a mixed-version runtime request is rejected by the Player, start a fresh session after upgrading and never automatically replay prior code.

@@ -674,10 +674,12 @@ class VersionGateTests(unittest.TestCase):
         self.assertIsNone(code)
         self.assertEqual("", err)
 
-    def test_an_unreadable_package_version_does_not_block(self):
-        code, _ = self._gate("2.4.0", None)
-
-        self.assertIsNone(code)
+    def test_unreadable_and_mixed_versions_block_execution(self):
+        for plugin, package in (("2.6.0", None), ("unknown", "2.6.0"), ("2.6.0", "2.5.0"), ("2.5.0", "2.6.0")):
+            code, message = self._gate(plugin, package)
+            self.assertEqual(1, code)
+            self.assertIn("Upgrade", message)
+        self.assertEqual((None, ""), self._gate("2.6.0", "2.6.9"))
 
     def test_setup_and_status_stay_usable_when_mismatched(self):
         """They are the two ways out of a mismatch, so they must not be gated."""
@@ -1085,6 +1087,119 @@ class PullPathResolutionTests(unittest.TestCase):
 
         self.assertEqual("C:/Users/me/notes.txt", path)
         self.assertIn("used as given", how)
+
+
+class ExecEphemeralSurfaceTests(unittest.TestCase):
+    """One-shot `cs exec` uses ephemeral execution unless `--session` is given."""
+
+    def _run_exec(self, extra_argv, *, legacy_client=False):
+        from types import ModuleType
+        from cli import core_bridge
+
+        recorded = []
+        reply = {"ok": True, "exitCode": 0, "summary": "42", "data": {"resultJson": "42"}}
+
+        if legacy_client:
+            def exec_ed(post, parse, dfn, usg, msg, sid, reset=False, invalidate_completion=None):
+                recorded.append((msg, sid, reset, None))
+                return dict(reply)
+        else:
+            def exec_ed(post, parse, dfn, usg, msg, sid, reset=False, invalidate_completion=None, ephemeral=False):
+                recorded.append((msg, sid, reset, ephemeral))
+                return dict(reply)
+
+        class _State:
+            ip, port, runtime_mode = "127.0.0.1", 14500, False
+            runtime_ip, runtime_port = "127.0.0.1", 15500
+            compile_ip, compile_port, runtime_dll_path = "127.0.0.1", 14500, ""
+            current_server_base_url = lambda self: "http://127.0.0.1:14500/CSharpConsole"
+            current_mode_name = lambda self: "editor"
+
+        fake_core = ModuleType("csharpconsole_core")
+        fake_core.client_base = SimpleNamespace(
+            generate_session_id=lambda explicit=None: explicit or "gen-uuid",
+            execute_editor_request=exec_ed,
+        )
+        fake_core.command_protocol = SimpleNamespace()
+        fake_core.config_base = SimpleNamespace(SharedConfigState=_State)
+        fake_core.output = SimpleNamespace(emit_result=lambda r, as_json=False: None)
+        fake_core.response_parser = SimpleNamespace(parse_text_http_response=lambda *a, **k: None)
+        fake_core.transport_http = SimpleNamespace(PACKAGE_VERSION=None if legacy_client else "2.6.0", post_json=lambda *a, **k: "{}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            code_file = Path(tmp) / "probe.cs"
+            code_file.write_text("40 + 2", "utf-8")
+            argv = [str(CLI), "exec", "--file", str(code_file), "--json", *extra_argv]
+            out = io.StringIO()
+            with (
+                mock.patch.dict(sys.modules, {"csharpconsole_core": fake_core}),
+                mock.patch.object(core_bridge, "_ensure_path"),
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(CS, "find_project_root", return_value=Path("/project")),
+                mock.patch.object(CS, "detect_port", return_value=14501),
+                mock.patch.object(CS, "_exit_on_version_mismatch"),
+                mock.patch("cli.core_bridge.find_package_dir", return_value=Path("/package")),
+                contextlib.redirect_stdout(out),
+                self.assertRaises(SystemExit) as exit_status,
+            ):
+                CS.main()
+        return recorded, out.getvalue(), exit_status.exception.code
+
+    def test_one_shot_exec_without_session_defaults_to_ephemeral(self):
+        recorded, stdout, code = self._run_exec([])
+        self.assertEqual(0, code)
+        self.assertEqual([("40 + 2", "gen-uuid", False, True)], recorded)
+        self.assertEqual(42, json.loads(stdout)["data"])
+
+    def test_exec_with_explicit_session_stays_stateful(self):
+        recorded, _, code = self._run_exec(["--session", "agent-repl-7"])
+        self.assertEqual(0, code)
+        self.assertEqual([("40 + 2", "agent-repl-7", False, False)], recorded)
+
+    def test_exec_with_whitespace_session_uses_ephemeral_and_generated_id(self):
+        recorded, stdout, code = self._run_exec(["--session", "   "])
+        self.assertEqual(0, code)
+        self.assertEqual([("40 + 2", "gen-uuid", False, True)], recorded)
+        self.assertEqual(42, json.loads(stdout)["data"])
+
+    def test_one_shot_exec_rejects_unversioned_core_before_sending(self):
+        recorded, stdout, code = self._run_exec([], legacy_client=True)
+        self.assertEqual(1, code)
+        self.assertEqual([], recorded)
+        self.assertIn("Upgrade", json.loads(stdout)["summary"])
+
+    def test_snippets_new_session_defaults_to_ephemeral_without_explicit_session(self):
+        captured = []
+        base_args = dict(
+            ip="127.0.0.1", port=14500, mode="editor", timeout=30,
+            compile_ip=None, compile_port=None,
+        )
+        with mock.patch.object(CS, "_exit_on_version_mismatch"), \
+             mock.patch(
+                 "cli.core_bridge.ConsoleSession",
+                 side_effect=lambda *a, **kw: captured.append(kw) or mock.Mock(),
+             ):
+            CS._new_session(
+                Path("root"),
+                SimpleNamespace(cmd="snippets", session=None, **base_args),
+                Path("pkg"),
+            )
+            CS._new_session(
+                Path("root"),
+                SimpleNamespace(cmd="snippets", session="named-1", **base_args),
+                Path("pkg"),
+            )
+            CS._new_session(
+                Path("root"),
+                SimpleNamespace(cmd="command", session=None, **base_args),
+                Path("pkg"),
+            )
+        self.assertEqual([True, False, False], [kw["ephemeral"] for kw in captured])
+
+    def test_session_help_describes_stateless_default(self):
+        exec_help = " ".join(_help("exec").split())
+        self.assertIn("Reuse a named REPL session (default: stateless)", exec_help)
+        self.assertNotIn("fresh session", exec_help)
 
 
 if __name__ == "__main__":

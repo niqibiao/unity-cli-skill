@@ -6,7 +6,7 @@
 **基于 [unity-csharpconsole](https://github.com/niqibiao/unity-csharpconsole)**
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Unity](https://img.shields.io/badge/Unity-2022-black.svg?logo=unity)](https://unity.com/)
+[![Unity](https://img.shields.io/badge/Unity-2022.3%20%2F%202023%20%2F%206000-black.svg?logo=unity)](https://unity.com/)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-blueviolet.svg?logo=anthropic)](https://claude.ai/code)
 [![Codex](https://img.shields.io/badge/Codex-black.svg?logo=openai&logoColor=white)](https://github.com/openai/codex)
 
@@ -60,10 +60,9 @@ npx skills add niqibiao/unity-cli-skill --copy
 
 在 AI Agent 里运行 **`unity-cli setup`**。
 
-**前置条件：** 兼容 skills 的 Agent（例如
-[Claude Code](https://claude.ai/code) 或
-[Codex CLI](https://github.com/openai/codex)）、用于 `npx` 的 Node.js、
-Unity 2022，以及 Python 3.10+。
+**前置条件：** 兼容 skills 的 Agent（例如 [Claude Code](https://claude.ai/code) 或 [Codex CLI](https://github.com/openai/codex)）、用于 `npx` 的 Node.js、Unity 2022.3 / 2023 / 6000（Unity 6，实测覆盖 2022.3 与 6000.0），以及 Python 3.10+。
+
+**Development Player 启动：** 通过 `[RuntimeInitializeOnLoadMethod]` 纯自动启动支持 Unity `6000.0.31f1+` 与 `6000.1+`。在 `2022.3.x`、`2023.x` 与 `6000.0.0f1`–`6000.0.30f1` 上，Unity 会跳过带有 `DEVELOPMENT_BUILD` 约束的 `.asmdef` 启动扫描（公开单 [UUM-85476](https://issuetracker.unity3d.com/product/unity/issues/guid/UUM-85476)；官方通过 `UUM-84208` 在 [6000.0.31f1](https://unity.com/releases/editor/whats-new/6000.0.31f1) 与 [6000.1.0f1](https://unity.com/releases/editor/whats-new/6000.1.0f1) 修复，未回移至 `2022.3.x`），只需在启动脚本（如 `MonoBehaviour.Awake()`）中通过 `#if DEVELOPMENT_BUILD` 在主线程显式调用 `Zh1Zh1.CSharpConsole.RuntimeInitializer.ConsoleInitialize()`。
 
 ### 💬 使用方式
 
@@ -153,9 +152,7 @@ cs list-commands --offline \
 package-owned preflight。Unity 执行前，CLI 会拒绝过期 execution contract、未知
 参数、错误类型/范围、歧义 selector 和不安全的空 mutation。
 
-2.4.0 的场景和 Prefab 层级结果会报告节点数与截断原因，包括 5000 个节点和
-深度 128 的安全上限。返回的组件类型名包含命名空间，可直接复用于 `typeName`。
-详见[命令参考](skills/unity-cli/references/commands.md)。
+场景和 Prefab 层级结果会报告节点数与截断原因，包括 5000 个节点和深度 128 的安全上限。返回的组件类型名包含命名空间，可直接复用于 `typeName`。详见[命令参考](skills/unity-cli/references/commands.md)。
 
 `editor/menu.open` 与 `editor/window.open` 只是 deny-policy intent，不是可执行
 contract。精确 ID 发现会把它们作为不可执行的 `denied` 决策返回；skill 不会用

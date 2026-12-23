@@ -502,9 +502,9 @@ def _with_alignment_guidance(result, state):
     target = (f"--ip {state.runtime_ip} --port {state.runtime_port} "
               f"--compile-ip {state.compile_ip} --compile-port {state.compile_port}")
     guidance = (
-        "Ask the user for this build's compile-set ZIP (CSharpConsoleCompileSet.zip "
-        "by default). It is exported on the build machine beside the build output, "
-        "unless Project Settings > C# Console changes its path or disables export. "
+        "Ask the user for this build's compile-set ZIP (exported to "
+        "Library/CSharpConsoleCompileSet.zip under the Unity project root by default, "
+        "unless Project Settings > C# Console changes its path or disables export). "
         "Ask whoever built it for the matching ZIP. If a candidate is already "
         "available, its build GUID can be checked before asking for a decision. A file path "
         "and a URL both work, and the editor rejects a zip naming a different build. "
@@ -567,10 +567,11 @@ class ConsoleSession:
     # they exercise one seam -- still answers the routing question.
     _state = None
     _answered_by_player = False
+    _ephemeral = False
 
     def __init__(self, project_root, ip="127.0.0.1", port=DEFAULT_EDITOR_PORT, mode="editor", timeout=30,
                  agent_root=None, pkg_dir=None,
-                 compile_ip=None, compile_port=None, session_id=None):
+                 compile_ip=None, compile_port=None, session_id=None, ephemeral=False):
         core_path = (pkg_dir / CORE_RELATIVE) if pkg_dir else resolve(project_root, agent_root)
         _ensure_path(core_path)
 
@@ -578,6 +579,7 @@ class ConsoleSession:
             client_base, command_protocol, config_base,
             output, response_parser, transport_http,
         )
+        self._core_version = getattr(transport_http, "PACKAGE_VERSION", None)
         self._client = client_base
         self._cmd = command_protocol
         self._parser = response_parser
@@ -597,6 +599,7 @@ class ConsoleSession:
         self._state = state
 
         self._session_id = client_base.generate_session_id(session_id)
+        self._ephemeral = bool(ephemeral)
         self._timeout = timeout
         # csharpconsole_core sends every endpoint except execute to the compile
         # server, which is the editor. That is right for refresh and compiling,
@@ -611,20 +614,45 @@ class ConsoleSession:
         self._define = lambda: ""
         self._using = lambda: ""
 
-    def exec(self, code, reset=False):
+    def exec(self, code, reset=False, ephemeral=False):
         # In runtime mode, the snippet must be compiled by the editor and
         # forwarded to the player — execute_runtime_request POSTs to the
         # "compile" endpoint with targetIP/targetPort. Without this branch
         # we'd POST to "editor" and silently run in the local editor.
+        from cli.version_check import get_plugin_version, is_aligned
+        if not is_aligned(get_plugin_version(), self._core_version):
+            return {
+                "ok": False, "exitCode": 1, "type": "validation_error", "stage": "execute",
+                "summary": "Incompatible or missing C# Console core version. Upgrade the package and rebuild the Player.",
+            }
+        effective_ephemeral = bool((ephemeral or self._ephemeral) and not reset)
         if self._state.runtime_mode:
-            result = self._client.execute_runtime_request(
-                self._post, self._parser.parse_text_http_response,
-                self._define, self._using,
-                self._state.runtime_ip, self._state.runtime_port,
-                self._state.runtime_dll_path,
-                code, self._session_id, reset,
-            )
+            request_fn = self._client.execute_runtime_request
+            if effective_ephemeral:
+                result = request_fn(
+                    self._post, self._parser.parse_text_http_response,
+                    self._define, self._using,
+                    self._state.runtime_ip, self._state.runtime_port,
+                    self._state.runtime_dll_path,
+                    code, self._session_id, reset,
+                    ephemeral=True,
+                )
+            else:
+                result = self._client.execute_runtime_request(
+                    self._post, self._parser.parse_text_http_response,
+                    self._define, self._using,
+                    self._state.runtime_ip, self._state.runtime_port,
+                    self._state.runtime_dll_path,
+                    code, self._session_id, reset,
+                )
             return _with_stripping_guidance(_with_alignment_guidance(result, self._state))
+        request_fn = self._client.execute_editor_request
+        if effective_ephemeral:
+            return request_fn(
+                self._post, self._parser.parse_text_http_response,
+                self._define, self._using, code, self._session_id, reset,
+                ephemeral=True,
+            )
         return self._client.execute_editor_request(
             self._post, self._parser.parse_text_http_response,
             self._define, self._using, code, self._session_id, reset,

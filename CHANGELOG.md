@@ -11,6 +11,24 @@ the section matching the pushed tag (without the leading `v`) as release notes.
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-24
+
+### Changed
+
+- Upgrade the CLI, C# Console package and Player together. Execution requires the same major.minor line; patch differences are supported. Missing or incompatible versions stop execution. Rebuild the Player after upgrading and start a fresh session.
+- One-shot `cs exec` and `cs snippets` calls are stateless. Use an explicit `--session` for retained state. An expired session must be rebuilt explicitly; code is never replayed automatically.
+- Rewrote `SKILL.md` trigger description around natural-language Unity Editor
+  and Player intents, documented the unauthenticated trusted-LAN HTTP and
+  `cs pull` security boundary, and tightened discovery-ledger, refresh-barrier,
+  and pre-connect retry rules across `AGENTS.md`, `SKILL.md`, and reference
+  guides.
+- Aligned the default compile-set export path to
+  `Library/CSharpConsoleCompileSet.zip` (project-relative overrides,
+  overwrite-on-export), clarified that `cs doctor` and `cs wait-ready` still
+  probe `/health` under `version.mismatch`, and updated `exec-code.md`,
+  `logs.md`, `setup.md`, and `status.md`.
+- Added Unity 2023 and 6000 (Unity 6) support in `cs doctor` and `cs wait-ready`, and documented Development Player auto-start versions (`6000.0.31f1+` / `6000.1+`) and the `UUM-85476` manual initialization requirement for earlier releases.
+
 ## [2.5.0] - 2026-11-17
 
 ### Changed
@@ -301,25 +319,7 @@ the section matching the pushed tag (without the leading `v`) as release notes.
   subcommands print an equivalent, cheaper text form and run without it; `exec` adds
   `--json` only when the structured envelope is needed. (`cs setup` never had a JSON
   branch — its documented `--json` was silently ignored.)
-- **C# code goes through `--file`, never JSON-wrapped** — `SKILL.md` and
-  `references/exec-code.md` now make a raw `.cs` file the only documented way to pass
-  code to `cs exec`; the `--input '{"code": …}'` form (every quote/backslash/newline
-  JSON-escaped) is demoted to a stdin-piping edge case. Scratch `.cs` / `req.json`
-  files now have a **mandatory location**: the absolute path
-  `<project-root>/Temp/CSharpConsole/AgentScratch/` — inside Unity's own `Temp/`
-  (never imported, auto-cleaned on editor close, write-sandbox-friendly for
-  workspace-bound agents, and colocated with the service's existing
-  `Temp/CSharpConsole/` state). Semantic file names, overwritten per task; one-shot
-  suffix only under known same-project concurrency. Never under `Assets/` (a typical
-  REPL snippet fails project compilation there — blocking refresh workflows and,
-  after an editor restart, potentially preventing the service from starting), and
-  never delete `Temp/CSharpConsole/` itself. Decided in an adversarial CC↔Codex
-  review (local audit transcript:
-  `cc-codex-discussion-history/20260722-213810-scratch-file-conventions.md`, kept
-  untracked by repo policy), which replaced the earlier
-  `<user-temp>/csharpconsole/<session>/` draft: a user-temp root is not guaranteed
-  writable under workspace-bound agent sandboxes, and the session token was pure
-  bookkeeping.
+- **C# code goes through `--file`, never JSON-wrapped** — `SKILL.md` and `references/exec-code.md` now make a raw `.cs` file the only documented way to pass code to `cs exec`; the `--input '{"code": …}'` form (every quote/backslash/newline JSON-escaped) is demoted to a stdin-piping edge case. Scratch `.cs` / `req.json` files now have a **mandatory location**: the absolute path `<project-root>/Temp/CSharpConsole/AgentScratch/` — inside Unity's own `Temp/` (never imported, auto-cleaned on editor close, write-sandbox-friendly for workspace-bound agents, and colocated with the service's existing `Temp/CSharpConsole/` state). Semantic file names, overwritten per task; one-shot suffix only under known same-project concurrency. Never under `Assets/` (a typical REPL snippet fails project compilation there — blocking refresh workflows and, after an editor restart, potentially preventing the service from starting), and never delete `Temp/CSharpConsole/` itself. Using a project-local scratch directory under Unity's `Temp/` avoids relying on a user-temp root that workspace-bound agent sandboxes may not permit.
 - **First-time setup asks which source shape** (`references/setup.md`) — before writing
   the manifest the agent now offers an explicit choice: pinned git URL (default,
   team-friendly) vs. cloning the package to a user-chosen local path and installing via

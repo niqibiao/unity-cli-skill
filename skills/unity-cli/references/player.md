@@ -17,9 +17,9 @@ probes 15500-15509 (all at once, 1s each) because a player writes no port file.
 If nothing answers there, commands that need the player exit 3 and say so rather
 than falling back to the editor.
 
-Only a development build has the service. It starts after the first scene
-loads, unless the project defines `ZH1ZH1_CSC_DISABLE_AUTOSTART`; then it starts
-only when game code calls `RuntimeInitializer.ConsoleInitialize()`.
+Only a development build includes the runtime service. Automatic startup after the first scene loads works on Unity `6000.0.31f1+` and `6000.1+` unless the project defines `ZH1ZH1_CSC_DISABLE_AUTOSTART`.
+
+On Unity `2022.3.x`, `2023.x`, and `6000.0.0f1`–`6000.0.30f1`, Unity skips `[RuntimeInitializeOnLoadMethod]` startup scanning for `.asmdef` assemblies constrained by `DEVELOPMENT_BUILD` ([UUM-85476](https://issuetracker.unity3d.com/product/unity/issues/guid/UUM-85476); fixed via `UUM-84208` in [6000.0.31f1](https://unity.com/releases/editor/whats-new/6000.0.31f1) and [6000.1.0f1](https://unity.com/releases/editor/whats-new/6000.1.0f1), not backported to `2022.3.x`). On these versions (or whenever `ZH1ZH1_CSC_DISABLE_AUTOSTART` is defined), call `Zh1Zh1.CSharpConsole.RuntimeInitializer.ConsoleInitialize()` on the main thread from a startup script (such as `MonoBehaviour.Awake()`) guarded by `#if DEVELOPMENT_BUILD`.
 
 **The editor has to be running too**, except for `cs health` and `cs pull`.
 Every canonical command is checked against the package-owned registry before it
@@ -97,9 +97,10 @@ See `exec-code.md` for the visibility fallback that a symbol collision triggers.
 `cs exec --mode runtime` compiles in the editor and runs the result in the
 player, so the editor has to compile against the same assemblies and defines the
 build was made with. By default, a player build exports
-`CSharpConsoleCompileSet.zip` beside its output. Project Settings > C# Console
-can disable export or override the ZIP path; ask the build producer for the
-matching file. The editor asks once per build which way to go:
+`Library/CSharpConsoleCompileSet.zip` under the Unity project root. Project
+Settings > C# Console can disable export or set another project-relative ZIP path;
+ask the build producer for the matching file. Each export replaces the ZIP at its
+configured path. The editor asks once per build which way to go:
 
 ```bash
 cs compile-set /path/to/CSharpConsoleCompileSet.zip   # or an http(s) URL

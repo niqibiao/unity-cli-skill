@@ -427,7 +427,7 @@ class CatalogV2Tests(unittest.TestCase):
                     "ok": True,
                     "data": {
                         "editorState": "Idle",
-                        "unityVersion": "2022.3.10f1",
+                        "unityVersion": "2022.3.0f1",
                     },
                 }
 

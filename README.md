@@ -6,7 +6,7 @@
 **Powered by [unity-csharpconsole](https://github.com/niqibiao/unity-csharpconsole)**
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Unity](https://img.shields.io/badge/Unity-2022-black.svg?logo=unity)](https://unity.com/)
+[![Unity](https://img.shields.io/badge/Unity-2022.3%20%2F%202023%20%2F%206000-black.svg?logo=unity)](https://unity.com/)
 [![Claude Code](https://img.shields.io/badge/Claude_Code-blueviolet.svg?logo=anthropic)](https://claude.ai/code)
 [![Codex](https://img.shields.io/badge/Codex-black.svg?logo=openai&logoColor=white)](https://github.com/openai/codex)
 
@@ -66,10 +66,9 @@ npx skills add niqibiao/unity-cli-skill --copy
 
 In your AI agent, run **`unity-cli setup`**.
 
-**Prerequisites:** a skills-compatible agent (for example
-[Claude Code](https://claude.ai/code) or
-[Codex CLI](https://github.com/openai/codex)), Node.js for `npx`, Unity 2022,
-and Python 3.10+.
+**Prerequisites:** a skills-compatible agent (for example [Claude Code](https://claude.ai/code) or [Codex CLI](https://github.com/openai/codex)), Node.js for `npx`, Unity 2022.3 / 2023 / 6000 (Unity 6; tested on 2022.3 and 6000.0), and Python 3.10+.
+
+**Development Player startup:** automatic startup via `[RuntimeInitializeOnLoadMethod]` works on Unity `6000.0.31f1+` and `6000.1+`. On Unity `2022.3.x`, `2023.x`, and `6000.0.0f1`–`6000.0.30f1`, Unity skips startup scanning for `.asmdef` assemblies constrained by `DEVELOPMENT_BUILD` ([UUM-85476](https://issuetracker.unity3d.com/product/unity/issues/guid/UUM-85476); fixed via `UUM-84208` in [6000.0.31f1](https://unity.com/releases/editor/whats-new/6000.0.31f1) and [6000.1.0f1](https://unity.com/releases/editor/whats-new/6000.1.0f1), not backported to `2022.3.x`), so call `Zh1Zh1.CSharpConsole.RuntimeInitializer.ConsoleInitialize()` on the main thread inside `#if DEVELOPMENT_BUILD` (for example in `MonoBehaviour.Awake()`).
 
 ### 💬 Usage
 
@@ -162,10 +161,7 @@ commands use the same package-owned preflight. The CLI rejects stale execution
 contracts, unknown arguments, invalid types/ranges, ambiguous selectors, and
 unsafe empty mutations before Unity runs them.
 
-In 2.4.0, scene and prefab hierarchy results report their node count and any
-truncation, including the 5000-node and depth-128 safety limits. Returned
-component type names include their namespace and can be reused as `typeName`.
-See the [command reference](skills/unity-cli/references/commands.md) for details.
+Scene and prefab hierarchy results report their node count and any truncation, including the 5000-node and depth-128 safety limits. Returned component type names include their namespace and can be reused as `typeName`. See the [command reference](skills/unity-cli/references/commands.md) for details.
 
 `editor/menu.open` and `editor/window.open` are deny-policy intents, not executable
 contracts. Exact-ID discovery returns them as non-executing `denied` decisions;

@@ -345,21 +345,15 @@ _PROGRESS_RE = re.compile(r"^(.+?):\s+(\d+)%\s+\((\d+)/(\d+)\)")
 def _exit_on_version_mismatch(pkg_dir):
     """Refuse to drive Unity through a package on another compatibility line.
 
-    Client and service are released together, so a mismatched pair can disagree
-    about the wire without saying so. Stop here rather than let Unity report a
-    failure that is really a version problem. A version that cannot be read is
-    never treated as a mismatch."""
-    try:
-        from cli.version_check import get_plugin_version, get_package_version, is_aligned
-        plugin_ver = get_plugin_version()
-        package_ver = get_package_version(pkg_dir)
-        mismatched = bool(package_ver) and not is_aligned(plugin_ver, package_ver)
-    except Exception:
-        return
+    Missing versions cannot establish a compatible execution contract."""
+    from cli.version_check import get_package_version, get_plugin_version, is_aligned
+    plugin_ver = get_plugin_version()
+    package_ver = get_package_version(pkg_dir)
+    mismatched = not is_aligned(plugin_ver, package_ver)
     if mismatched:
         print(
             f"Error: unity-cli {plugin_ver} does not match package {package_ver}. "
-            "Align the package, then run `cs setup`.",
+            "Upgrade to the same major.minor line, then run `cs setup`.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -389,14 +383,26 @@ def _unity_version_label(value):
     return f"Unity {match.group(1)}" if match else ""
 
 
+def _has_explicit_session(args):
+    session = getattr(args, "session", None)
+    return isinstance(session, str) and bool(session.strip())
+
+
 def _new_session(root, args, pkg_dir):
     if args.cmd not in VERSION_GATE_EXEMPT:
         _exit_on_version_mismatch(pkg_dir)
     from cli.core_bridge import ConsoleSession
+    explicit_session = _has_explicit_session(args)
+    session_id = args.session.strip() if explicit_session else None
+    ephemeral = (
+        getattr(args, "cmd", None) in ("exec", "snippets")
+        and not explicit_session
+    )
     return ConsoleSession(root, args.ip, args.port, args.mode, args.timeout,
                           pkg_dir=pkg_dir,
                           compile_ip=args.compile_ip, compile_port=args.compile_port,
-                          session_id=getattr(args, "session", None))
+                          session_id=session_id,
+                          ephemeral=ephemeral)
 
 
 def _pin_source_tag(source):
@@ -2815,7 +2821,7 @@ def main():
                         help="Editor/compile server port (runtime mode only, default: auto-detect)")
     shared.add_argument("--timeout", type=int, default=SUPPRESS, help="HTTP timeout in seconds (default: 30)")
     shared.add_argument("--session", default=SUPPRESS,
-                        help="Reuse a named REPL session (default: fresh session)")
+                        help="Reuse a named REPL session (default: stateless)")
     shared.add_argument("--json", dest="as_json", action="store_true", default=SUPPRESS,
                         help="JSON output (compact by default, use --verbose for full)")
     shared.add_argument("--verbose", action="store_true", default=SUPPRESS,
@@ -2890,7 +2896,8 @@ def main():
                              help="Register a player build's compile set with the editor, "
                                   "or skip alignment for that build")
     sp_cset.add_argument("source", metavar="ZIP", nargs="?", default=None,
-                         help="The CSharpConsoleCompileSet.zip exported beside the build: "
+                         help="The build's compile-set ZIP (Library/CSharpConsoleCompileSet.zip "
+                              "by default, configurable in Project Settings > C# Console): "
                               "a local path or an http(s) URL")
     sp_cset.add_argument("--skip", action="store_true",
                          help="Record that this build is compiled for without alignment")
@@ -3293,8 +3300,9 @@ def main():
     if args.cmd in {"command", "batch"}:
         result = _execute_canonical_request(root, args, s)
     else:
+        exec_ephemeral = not _has_explicit_session(args)
         dispatch = {
-            "exec":     lambda: s.exec(args.code),
+            "exec":     lambda: s.exec(args.code, ephemeral=exec_ephemeral),
             "health":   lambda: s.health(),
             "refresh":  _refresh,
         }

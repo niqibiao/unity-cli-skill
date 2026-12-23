@@ -1,13 +1,6 @@
 ---
 name: unity-cli
-description: >
-  Drive a live Unity Editor or Player with unity-cli. Use when a task must inspect
-  or change Unity scenes, GameObjects, components, transforms, prefabs, materials,
-  ScriptableObjects, project assets, play mode, screenshots, profiler recording,
-  Unity Test Framework runs, or execute C# inside Unity; also use for Unity console
-  maintenance and unity-cli setup, status, refresh, snippets, or custom commands.
-  Do not use for source-only Unity coding that does not require interaction with
-  the live Editor or Player.
+description: Drive a live Unity Editor or running Unity Player (desktop, mobile phone, or remote build). Use when a task must inspect, control, or change live Unity state — check Unity Console, logs, compile errors, or readiness; refresh assets; enter or exit Play Mode; inspect or modify scenes, GameObjects, components, transforms, prefabs, materials, ScriptableObjects, or project assets; run Unity tests; take screenshots or Profiler captures; execute C# inside Unity; connect to a running Player for runtime state, device info, logs, or file pull; or handle setup, status, snippets, and custom commands. Do not use for offline coding, code review, Q&A, or other tasks that do not interact with a live Unity Editor or Player.
 ---
 
 # Unity CLI
@@ -47,6 +40,8 @@ writes the shared `Packages/manifest.json`. Before any write-producing setup,
 state the exact source it will add and obtain the user's approval. See
 `references/setup.md`.
 
+**Security boundary:** the Unity-side HTTP service binds all network interfaces without authentication (a trusted-LAN design), and `cs pull` can read any path the target process can read. Never expose service ports to untrusted networks (see `references/player.md`).
+
 ## Passing inputs
 
 Never pass C# code or structured command parameters inline through the shell.
@@ -80,18 +75,25 @@ cs batch --json --input "<project-root>/Temp/CSharpConsole/AgentScratch/req-batc
 
 ## REPL sessions
 
-`cs exec` starts a fresh session by default. Keep that default for self-contained
-code. When later submissions intentionally depend on variables, `using`s, types,
-or helpers created earlier, generate one opaque task-specific id and reuse it:
+Use the same 2.6.x line for the CLI, package, and running services. For runtime execution, rebuild the Player after upgrading the Editor package. On a mismatch, stop and align versions before starting a new session.
+
+`cs exec` and `cs snippets` without `--session` use a fresh id and request stateless execution. They retain no server session.
+
+Keep the default one-shot mode for self-contained code. When later submissions
+intentionally depend on variables, `using`s, types, or helpers created earlier,
+generate one opaque task-specific id and reuse it:
 
 ```bash
 cs exec --session agent-a1b2c3 --file "<project-root>/Temp/CSharpConsole/AgentScratch/inspect-camera.cs"
 cs exec --session agent-a1b2c3 --file "<project-root>/Temp/CSharpConsole/AgentScratch/use-camera.cs"
 ```
 
-Never share a session between unrelated tasks or agents. A domain reload clears
-session state, so after `cs refresh` rebuild the context or use a new id. See
-`references/exec-code.md` for lifecycle and reset details.
+Never share a session between unrelated tasks or agents. Named `--session <id>`
+contexts are retained subject to domain reloads and server idle TTL / LRU limits
+(defaults: 6 hours idle, 1024 sessions). After `cs refresh`, or if a
+runtime call fails with `[REPL SESSION EXPIRED]` after eviction or a Player
+restart, rebuild the context explicitly from its first submission or choose a
+new id. See `references/exec-code.md` for lifecycle and reset details.
 
 ## Routing
 
@@ -100,180 +102,26 @@ command → snippet → raw exec**. Do not skip a matching built-in in favor of 
 The package registry is the executable contract authority; the committed custom
 catalog is only a shared shortlist.
 
-For a structured Unity operation, finish discovery before loading execution
-details:
+For a structured Unity operation, finish discovery in two rounds (one Route Card query per non-empty tier, then one multi-ID exact query total) before loading execution details:
 
-The routine built-in authoring discovery budget is one Route Card call per
-non-empty tier, then one exact-ID call total. Only a genuinely new requirement
-after closure permits one narrow built-in lookup, with its reason recorded.
-Keep a discovery ledger. Scope that ledger to the current agent session and
-resolved project target. Its key includes selector kind (`domain` or `id`),
-normalized view, tier, sorted selectors, and resolution mode (`live`, `offline`,
-or explicit `refresh`), plus projection/detail mode (`compact` or `verbose`).
-Mark a signature in flight before launch and completed after success; a completed
-or in-flight signature must be reused or awaited. Never use an offline entry to
-satisfy the required live comparison. A stored live or refresh entry may satisfy
-the otherwise identical offline request only for the same project, ledger
-generation, and detail mode after `cacheStored:true`; no other cross-mode or
-cross-detail reuse is valid. The ledger is in-memory agent bookkeeping; do not
-query wall-clock time or create a ledger file.
-Refresh is an exclusive barrier: wait for every in-flight lookup for that project,
-then launch refresh alone. Only a refresh result with `source:"live"` and
-`cacheStored:true` creates a new ledger generation; record that refresh as its
-first entry and invalidate the older completed entries. A stale-cache or fallback
-refresh never advances the generation or satisfies a later offline lookup; discard
-any late result from an older ledger generation instead of recording or using it.
-Do not retry a live or refresh lookup after timeout or an unknown terminal state;
-stop and report its state as uncertain. Only an offline lookup with a confirmed
-non-zero exit and no result may be retried once, under the same ledger entry and
-with its reason recorded. A successful lookup is never resent.
+1. **Pick domains and tiers.** The Domain Index table below is complete for routine routing; skip an unfiltered index call. Select a domain/tier only for an affirmative operation the task requests (mutation, prerequisite, explicit invariant, or explicitly named read/proof). A possible later drill-down never widens the initial domain sets; omit any domain whose only possible use is a deferred drill-down until an upstream read requires it. Most operations are Core; Advanced holds direct `prefab/asset_*` editing, `prefab/unpack`, asset-folder creation, and Scene View capture (`prefab/create` and `prefab/instantiate` stay in `prefabs/core`; generic prefab enumeration stays in `assets/core`). One domain may belong to both tiers (for example, creating a folder is `assets/advanced` while material operations are `assets/core`); never let an Advanced intent drop a needed Core query in the same domain.
+2. **Run the Route Card round.** Send one multi-domain query per non-empty tier. In a live workflow, run Core first when both tiers are needed (Advanced first only when Core is empty) and wait for that first live call to finish before any `--offline` query, because it performs the session's single fingerprint comparison. If it returns `source:"live"` with `cacheStored:false`, stop and report the persistence failure. Stale cache or generated fallback results are planning-only; execution requires a registry verified live in the current invocation. For an explicit offline or no-project dry-run, pass `--offline` and run both non-empty tier queries together; do not probe `status`, the filesystem, or cwd to reconfirm supplied context. If Core cards show an unresolved operation needs Advanced, make one Advanced query for all such operations.
+3. **Run the exact round once.** Wait for all Route Card calls to finish, then issue one multi-ID exact query (never split into parallel or repeated calls) covering the union of every ID needed for mutations, producers, consumers, loop branches, invariants, and proofs, copying IDs only from returned cards. Do not exact-load a conditional drill-down whose necessity depends on a future read. Omit deferred drill-downs from both the exact selector set and the invocation plan; record only their trigger in prose until it fires, then combine genuinely new drill-down IDs into at most one narrow follow-up lookup. Runtime selector binding alone does not make a known consumer conditional; include its contract in the original closure. Treat `selected`, `related`, and `denied` as one closed result: `selected` and `related` are complete executable contracts (`related` is the direct prepare/read-back layer, so never re-query a `related` ID to promote it), while `denied` is a terminal policy block (stop and do not enter fallback). Contract evidence is closed-world for task-specific signals: if the bundle lacks a required capability or proof, record the capability gap instead of probing for another built-in. Returned contracts are capabilities, not mandatory calls.
+4. **Plan concrete invocations.** Assign each postcondition to the smallest independent proof and drop redundant reads. An explicit verifier limitation is authoritative; another read closes it only when that read's own contract names the required postcondition, otherwise record a proof gap. Keep distinct argument branches (using the first member of each branch as its template) and every user-named read-back target explicit; a uniform generated series may stay one counted loop templated on its first item. When a producer can create an object under its requested known parent, create it at that parent directly; do not add a later reparent mutation. Skip speculative existence, conflict, or overwrite prechecks unless required by the task or contract. Still plan explicitly requested assignments even when the current/default value matches, and keep exact invariants (such as "exactly one `BoxCollider`" on a new Cube) as explicit proof obligations.
+5. **Separate planning from execution.** A dry-run plans every supported requested mutation and states separately that nothing was executed. Static batches may use caller-defined deterministic paths; when Unity chooses an identity, execute the producer first and bind consumers to its returned selector. Discover repair commands only when a repair may execute; otherwise keep diagnosis read-only. On a transport failure after a mutation, state is uncertain: read back first and retry manually only for idempotent reads or when confirmed the request was never sent/executed (never blindly repeat non-idempotent create, duplicate, destroy, or import mutations).
 
-1. **Close domains before calling.** Build the complete Core and Advanced domain
-   sets from every requested mutation, prerequisite, explicit invariant,
-   independent proof, and fallback check. The table below is the routine Domain
-   Index; skip an unfiltered index call. The Advanced-only list is conditional,
-   not a checklist: direct `prefab/asset_*` editing, `prefab/unpack`,
-   asset-folder creation, and Scene View capture are Advanced. `prefab/create`
-   and `prefab/instantiate` stay in `prefabs/core`; generic prefab enumeration
-   stays in `assets/core`. The same domain may belong to both tiers. A folder plus
-   material workflow puts `assets` in both sets: folder creation is Advanced,
-   while material creation, inspection, and assignment are Core. Never let an
-   Advanced intent replace another requested Core operation in that domain. When
-   prefab-domain intents exist, omit `prefabs/core` only if all of them are direct
-   `prefab/asset_*` operations or `prefab/unpack`.
-   Every domain/tier selection must map to an affirmative requested operation;
-   exclusions, examples, and parallelism never widen the query set. An explicitly
-   named read or proof selects its tier, while a generic read-back for a mutation
-   does not because the exact bundle supplies its direct relation. A possible
-   later drill-down never widens the initial domain sets; wait until an upstream
-   read makes it necessary. A domain whose only possible use is such a deferred
-   drill-down is empty and must be omitted. For example, a hierarchy-wide scene
-   scan does not select `objects` merely because one returned object might later
-   need inspection; the scan/report intent is the hierarchy read, not an implicit
-   per-object or per-component read. For a scan of every prefab-asset hierarchy,
-   enumeration is `assets/core` and hierarchy inspection is `prefabs/advanced`;
-   omit `prefabs/core`.
-2. **Run the Route Card round.** Use exactly one multi-domain query for each
-   non-empty tier. The compact result retains `cacheStored` because it guards
-   generation continuity. The first live call performs the session's one
-   fingerprint comparison. When both tiers are non-empty in a live workflow, Core
-   is the first live call; Advanced may be first only when Core is empty. Finish
-   that live call before any later offline tier call. If it reports
-   `source:"live"` with `cacheStored:false`, stop and report the persistence
-   failure instead of mixing registry generations. A generated fallback may
-   continue planning-only. In an explicit offline/no-project dry-run, add
-   `--offline` immediately and, when both tiers are non-empty, launch the Core and
-   Advanced queries together in one tool round. Do not probe `status`, the
-   filesystem, or the working directory to reconfirm supplied context. If Core
-   alone reveals that a requested operation needs Advanced, make the one Advanced
-   call for all such unresolved operations. A stale cache or generated fallback
-   is planning-only; execution requires a registry verified live during that
-   invocation.
-3. **Run the exact round once.** Wait for every Route Card call to finish before
-   building the one exact-ID command. Take the union of IDs selected from every
-   tier and branch, closing it over every mutation, producer, consumer, loop
-   branch, invariant, and proof; copy IDs only from returned cards.
-   Issue one multi-ID exact query in exactly one shell invocation. The domain-query
-   parallelism rule never applies to exact discovery: do not split the union into
-   parallel or later calls, and do not add a later exact lookup for any original
-   task requirement. Do not exact-load a conditional drill-down whose necessity
-   depends on a future read. Omit deferred drill-downs from both the exact selector
-   set and the invocation plan; record only their trigger in prose until it fires.
-   Invocation-plan routes are executable in the current phase, so never add a
-   deferred route with an "if" or "when" purpose. In a broad scan, a per-item
-   getter whose contract does not name the required diagnostic signal cannot close
-   that gap; record the capability gap instead of selecting the getter.
-   Runtime selector binding alone does not make a known consumer conditional;
-   include its contract in the original closure. After a read justifies genuinely
-   new drill-down IDs, combine them into at most one narrow follow-up lookup.
-   Treat `selected`, `related`, and `denied` as one closed result: `selected` and
-   `related` are complete executable contracts, while `denied` entries are
-   non-executable policy records, not contracts. Remove every returned ID from the
-   unresolved set and never query one merely to promote it to `selected`. `related`
-   is the complete direct, deduplicated prepare/read-back layer, not a recursive
-   expansion. A denied requested intent is terminal: stop as blocked and do not
-   enter fallback. Contract evidence is closed-world for task-specific signals: a
-   generic result container or summary does not promise an unnamed marker or
-   field. If the executable bundle lacks a required capability or proof, or a
-   limitation blocks one, record a capability gap instead of probing for a
-   stronger built-in. Selected and related contract entries are capabilities, not
-   mandatory invocations; use one only for a requested mutation, prerequisite, or
-   independent proof.
-4. **Plan concrete invocations.** Assign each postcondition to the smallest
-   independent proof and remove fully redundant reads. Deduplicate contracts, not
-   invocations. An explicit verifier limitation is authoritative; another generic
-   read closes it only when that read's own contract names the required
-   postcondition, otherwise record a proof gap. Do not collapse materially
-   different argument values or user-named selectors into prose: retain one
-   template for each distinct argument branch and one invocation for each explicit
-   read-back target; a uniform generated series may remain one counted loop. A
-   counted uniform series uses its first generated item as the concrete template.
-   When a producer can create an object under its requested known parent, create
-   it at that parent directly; do not add a later reparent mutation. When argument
-   behavior branches by a predicate such as parity, use the first member of every
-   branch as its template; do not substitute arbitrary later samples. One contract
-   supports all of them without more discovery. Do not add speculative existence,
-   conflict, or overwrite prechecks unless the task or selected contract requires
-   them. A default may satisfy an exact invariant without making the invariant
-   optional:
-   a newly created Cube already has exactly one `BoxCollider`; use it instead of
-   adding another, but retain “exactly one” as an explicit requirement and proof
-   obligation. Never use a current or default value to drop an explicitly
-   requested assignment: for example, still plan `component/modify` when the user
-   asks to set that existing collider's `m_IsTrigger`, even when its default
-   already matches.
-5. **Separate planning from execution.** A dry-run still plans every supported
-   requested mutation; state separately that nothing was executed. Static batches
-   may use caller-defined deterministic paths. When Unity chooses an identity,
-   execute the producer separately and bind consumers to its returned selector
-   instead of predicting a name. Discover a repair only when it may execute;
-   missing rules keep diagnosis read-only and exclude repair commands from domain
-   selection, exact lookup, and the invocation plan. A transport failure after
-   mutation leaves state uncertain: read back first and never blindly repeat a
-   non-idempotent create, duplicate, destroy, import, or equivalent mutation.
+**Session cache reuse and `--refresh`:** Keep an in-memory discovery ledger per session and project (never write a ledger file or query wall-clock time) keyed by selector kind (`domain` or `id`), normalized view, tier, sorted selectors, resolution mode (`live`, `offline`, or `refresh`), and detail mode (`compact` or `verbose`). Mark each signature in flight before launch and reuse or await any completed or in-flight identical lookup; never resend a successful lookup. Never let an `--offline` entry satisfy the first live fingerprint comparison; a completed live or refresh entry with `cacheStored:true` may satisfy the identical `--offline` lookup in the same project, ledger generation, and detail mode. Refresh is an exclusive barrier: wait for every in-flight lookup on that project, run `cs list-commands --refresh …` alone only when the user explicitly asks to update the command list, and launch no new lookup on that project until it finishes. Only a refresh returning `source:"live"` and `cacheStored:true` starts a new ledger generation and invalidates earlier entries; a stale-cache or fallback refresh changes nothing. Discard any late result from an older ledger generation instead of recording or using it. Never retry a live or refresh lookup after timeout or an unknown state (report it as uncertain); only an offline lookup with a confirmed non-zero exit and no result may be retried once. Do not load or print the unfiltered 62-command package registry during routine work.
 
 ```bash
 cs list-commands [--offline] --domain scene --domain objects --tier core --json
 cs list-commands --offline --id gameobject/create --id gameobject/get --json
 ```
 
-In a returned contract, `arguments: []` means there are no named parameters; do
-not invent an argument named `args`. Only an actual `command` request uses the
-outer `"args": {}` wrapper.
+In a returned contract, `arguments: []` means there are no named parameters; do not invent an argument named `args` (only an actual `command` request uses the outer `"args": {}` wrapper). Do not mix `--domain` with `--id`; use `--tier` only with domains, and preserve `--view control` or `--view custom` when exact-loading an ID from that view.
 
-Do not mix `--domain` with `--id`; use `--tier` only with domains. Preserve
-`--view control` or `--view custom` when exact-loading an ID from that view;
-authoring IDs use the default view.
+For planning or discovery only, do not load `references/commands.md`; these routing rules plus the returned Route Cards and Contract Bundle are complete. Before invoking `command` or `batch`, read `references/commands.md` completely once for the request, preflight, and retry protocol, then write `{"id":"<canonical-id>","args":{...}}` to the scratch JSON file and run `cs command --json --input <file>` (`args` is required even when empty). Discover contracts only through `list-commands`; never read or search `scripts/cli`, generated registry data, routing metadata, or Python implementation files.
 
-For planning or discovery only, do not load `references/commands.md`; these
-routing rules plus the returned Route Cards and Contract Bundle are complete.
-Before invoking `command` or `batch`, read `references/commands.md` completely
-once for the request, preflight, and retry protocol. Then write exactly
-`{"id":"<canonical-id>","args":{...}}` to the mandatory scratch JSON file and run
-`cs command --json --input <file>`; `args` is required even when empty.
-
-Discover contracts only through `list-commands`; never read or search
-`scripts/cli`, generated registry data, routing metadata, or Python
-implementation files to recover command details. Those files are
-non-agent-facing implementation data and may be much larger than the selected
-contract bundle.
-
-Enter fallback only after the complete built-in plan has a concrete gap. Run
-`cs catalog list`, load a suggested exact custom contract, then try
-`cs snippets search "<intent>"`, and finally raw `exec`. Do not return to
-built-in discovery for a requirement knowable before fallback; a genuinely new
-requirement permits one narrow exact lookup with the reason recorded. If no Unity
-project is available, mark custom and snippet stages unavailable without probing
-them. An unavailable fallback stage is not selected; do not load its reference.
-Merely describing the fallback order does not select a stage. Load its reference
-only immediately before performing that stage's documented operation. The
-selected custom-contract lookup is the fallback-stage exception to the built-in
-one-exact budget. A dry-run that stops before authoring raw C# records the `exec`
-decision without reading `references/exec-code.md`.
-
-Use `cs list-commands --refresh …` only when the user explicitly asks to update
-the command list. Do not load or print the unfiltered 62-command package registry
-during routine work.
+Enter fallback only after the complete built-in plan has a concrete gap: run `cs catalog list`, exact-load any suggested custom contract (separate from the built-in exact round), then try `cs snippets search "<intent>"`, and finally raw `exec`. Do not return to built-in discovery for a requirement knowable before fallback; if no Unity project is available, mark custom and snippet stages unavailable without probing them. Load a fallback stage's reference only immediately before performing that stage's operation; a dry-run stopping before authoring raw C# records the `exec` decision without reading `references/exec-code.md`.
 
 | Domain | Positive intent | Exclude / route elsewhere |
 |---|---|---|
@@ -311,8 +159,9 @@ A substring hit or file timestamp alone does not establish which code executed.
 A runtime submission is refused with `[REPL ALIGNMENT REQUIRED]` when the editor
 holds no compile set for the build the player reports. Ask the user for that
 build's compile-set ZIP at once, naming the build. By default it is exported as
-`CSharpConsoleCompileSet.zip` beside the build output on the build machine;
-Project Settings > C# Console can change its path or disable export. Ask whoever
+`Library/CSharpConsoleCompileSet.zip` under the Unity project root on the build
+machine; Project Settings > C# Console can set a project-relative path or disable
+export. Ask whoever
 built it for the matching ZIP. If a candidate is already available, checking its
 build GUID is useful evidence; do not register it or choose skip without the
 user's decision. File inspection does not bypass the runtime execution gate.
@@ -350,8 +199,11 @@ A foreground follow streams the whole log, shader chatter included.
 - A version mismatch means the installed package and CLI are on different
   `major.minor` lines, and every command that drives Unity is refused (exit 1)
   until they agree. `cs setup` and `cs status` are exempt so the mismatch can be
-  fixed and seen; commands that never reach Unity — `cs doctor`, `cs wait-ready`,
-  offline listings — are unaffected. Follow `references/setup.md`.
+  fixed and seen. `cs doctor` and `cs wait-ready` still probe `/health` and
+  report terminal `version.mismatch` (`ready=false`, exit 3) instead of passing;
+  only pure offline commands that never reach Unity — such as
+  `cs list-commands --offline` and `cs catalog list` — are unaffected. Follow
+  `references/setup.md`.
 - Expanded CLI commands and JSON payloads are agent-internal. When Unity must be
   opened or focused, tell the user what action is needed in plain language, then
   run `cs status` yourself to verify the result.

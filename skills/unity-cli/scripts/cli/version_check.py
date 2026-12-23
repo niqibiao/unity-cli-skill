@@ -2,7 +2,7 @@
 
 No version *management* (no pinning, tag-matching, or remote update checks); the
 CLI version is fixed by the committed VERSION file, and the only runtime concern is
-warning when the installed Unity package is on a different major.minor line.
+checking whether the installed Unity package is on a different major.minor line.
 """
 
 import json
@@ -26,7 +26,7 @@ def is_aligned(v1, v2):
     """True if two version strings share the same major.minor."""
     a, b = parse_semver(v1), parse_semver(v2)
     if a is None or b is None:
-        return True  # can't compare → assume aligned
+        return False
     return a[0] == b[0] and a[1] == b[1]
 
 

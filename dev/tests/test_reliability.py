@@ -39,7 +39,7 @@ def make_health(**overrides):
         "editorState": "ready",
         "packageVersion": PLUGIN_VERSION,
         "protocolVersion": 1,
-        "unityVersion": "2022.3.10f1",
+        "unityVersion": "2022.3.0f1",
         "isCompiling": False,
         "compileFailed": False,
         "isUpdating": False,
@@ -319,10 +319,24 @@ class OfflineCheckTests(CoordinatorCase):
         self.assertFalse(report["ok"])
         self.assertIn("package.not_installed", self.codes(report))
 
+    def test_supported_unity_lines(self):
+        for version in ("2022.3.0f1", "2023.2.20f1", "6000.0.31f1", "6000.1.0f1"):
+            with self.subTest(unityVersion=version):
+                report = self.coordinator([make_health(unityVersion=version)]).doctor()
+                self.assertTrue(report["ok"])
+                self.assertEqual(report["exitCode"], 0)
+                self.assertNotIn("unity.unsupported", self.codes(report))
+        report = self.coordinator([make_health(unityVersion="6000.0.31f1")]).wait_ready(10)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["exitCode"], 0)
+
     def test_unsupported_unity_line(self):
-        report = self.coordinator([make_health(unityVersion="2021.3.1f1")]).doctor()
-        self.assertFalse(report["ok"])
-        self.assertIn("unity.unsupported", self.codes(report))
+        for version in ("2021.3.1f1", "2020.3.48f1", "60000.0.1f1", "", None):
+            with self.subTest(unityVersion=version):
+                report = self.coordinator([make_health(unityVersion=version)]).doctor()
+                self.assertFalse(report["ok"])
+                self.assertEqual(report["exitCode"], 3)
+                self.assertIn("unity.unsupported", self.codes(report))
 
 
 if __name__ == "__main__":

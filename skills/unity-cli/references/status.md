@@ -26,7 +26,4 @@ package and the bundled CLI are on different `major.minor` lines, and ask the us
 align the package — update it in Unity (Package Manager, or bump the git tag / version
 in their project) to match the CLI, then re-run `cs status` to confirm.
 
-**Reporting:** report only what `status` returned. When suggesting next steps, do
-NOT invent CLI subcommands — raw C# is `cs exec`, there is no `cs run`. If unsure
-which subcommands exist, check `cs --help` — not `cs list-commands`, which lists
-Unity framework commands and needs the editor service running.
+**Reporting:** report only what `status` returned. When suggesting next steps, do NOT invent CLI subcommands — raw C# is `cs exec`, there is no `cs run`. Check the subcommand table in `SKILL.md` rather than running `cs --help` or `cs list-commands` (`cs list-commands` lists Unity framework commands and needs the editor service running for live discovery).

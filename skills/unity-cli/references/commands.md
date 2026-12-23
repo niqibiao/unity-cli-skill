@@ -80,7 +80,7 @@ retaining these safety limits.
 
 Component type names returned by hierarchy, GameObject, and component commands
 are namespace-qualified. Pass them unchanged as `typeName`; project type short
-names such as `GameEntry` do not imply a namespace.
+names such as `ConsoleBootstrap` do not imply a namespace.
 
 A successful transport response is not by itself proof that the intended Unity
 state was reached.
@@ -95,11 +95,8 @@ state was reached.
    read-back only to a returned field that the verifier contract explicitly
    accepts as a selector; a diagnostic field is not a selector merely because
    its name contains `instanceId` or `path`.
-3. After asset or C# changes that compile, follow `references/refresh.md`; a
-   domain reload clears REPL sessions.
-4. If the CLI returns a transport failure after a mutation, state may be
-   uncertain. Read back before any manual retry; never blindly invoke create,
-   duplicate, destroy, import, or another non-idempotent mutation again.
+3. After modifying `ProjectSettings` (via a custom command, snippet, or `cs exec`, since no built-in settings-save command exists), explicitly confirm the changes are persisted to disk (for example with `AssetDatabase.SaveAssets()` or by checking the updated `ProjectSettings/*.asset` file). After asset, `ProjectSettings` (such as scripting defines), or C# changes that trigger compilation or a domain reload, follow `references/refresh.md` (`cs refresh --wait` / `cs wait-ready`) to handle service reconnection; a domain reload clears REPL sessions.
+4. The CLI automatically retries a transport error once only on a confirmed pre-connect refusal (`ConnectionRefused`); timeouts, resets, and other post-dispatch transport failures are never auto-retried and leave mutation state uncertain. Retry manually only for idempotent reads or when confirmed the request never reached Unity; otherwise read back first and never blindly repeat create, duplicate, destroy, import, or other non-idempotent mutations.
 5. Report completion only when observed state matches the request.
 
 For prefab asset GameObjects, `gameObjectPath=""` selects the root. Obtain every
