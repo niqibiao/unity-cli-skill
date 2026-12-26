@@ -22,9 +22,7 @@ The records returned by discovery carry authoring, custom, or control-plane tier
 python "<SKILL_DIR>/scripts/cli/cs.py"
 ```
 
-`<SKILL_DIR>` is this skill's absolute base directory, supplied when the skill
-loads. Expand `cs` to that absolute command on every call and run it without
-changing directory.
+`<SKILL_DIR>` is this skill's absolute base directory, supplied when the skill loads (i.e., the absolute directory containing this `SKILL.md`, such as `<project>/.agents/skills/unity-cli` or `<project>/.claude/skills/unity-cli`). Expand `cs` to that absolute command on every call and run it without changing directory.
 
 Do not enumerate other skill installations or run `cs --help` to rediscover this
 documented surface; this file and its returned Route Cards are complete for
@@ -132,7 +130,7 @@ Enter fallback only after the complete built-in plan has a concrete gap: run `cs
 | `prefabs` | Create/instantiate/unpack or directly inspect/edit prefab contents | Generic prefab enumeration (`assets/core`) and unrelated asset paths |
 | `capture` | Scene/Game screenshots and Profiler recording | Structured state inspection |
 
-The five control-plane contracts are outside the default authoring view. Inspect
+The six control-plane contracts are outside the default authoring view. Inspect
 them only when the user's requested capability is itself control-plane, using
 `--view control --domain control --tier control-plane`. Merely using
 `cs list-commands` for discovery does not justify querying the control view or

@@ -118,6 +118,4 @@ If no custom command matches, continue to snippets and then raw exec according t
 
 ## Runtime mode
 
-Most authoring commands require the Editor. Session operations and registry
-discovery also work against a supported Player service. Use
-`--mode runtime --port 15500` only when deliberately targeting a Player build.
+Most authoring commands require the Editor; 23 of the 62 built-in commands (including `runtime/info`, scene/GameObject/component reads and mutations, Game View screenshots, Profiler recording, and session operations) work against a running Development Player via `--mode runtime`. Registry discovery (`command/list`, `command/registry.snapshot`) always stays with the Editor. See `references/player.md` for Player targeting, port probing, and compile-set alignment.
